@@ -1,0 +1,197 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+internal static class Setup
+{
+    const string YtHash = "8C794D80C1BE71CC70108CD3E02DE6288B92C8C64E961EDDE96BA3FED4B6F8B0";
+    const string DenoHash = "924397800533D3EB0ED0C889B20AD70E18B970D93ACD8135BC043F425E528266";
+    const string DenoZipHash = "CBA84B26E0DF5AE7F74FC66B86A95B866872A86292EBD84FA1E959927EDD93BF";
+    static readonly string Programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+    static readonly string Root = Path.Combine(Programs, "CANCKA-Downloader");
+    static readonly string ChromeFolder = Path.Combine(Root, "Chrome");
+    static readonly string AppFile = Path.Combine(Root, "CANCKA-Downloader.exe");
+    static readonly string[] IconsAndScripts = { "16.png", "48.png", "128.png", "manifest.json", "worker.js" };
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        bool silent = args.Length == 1 && args[0] == "/quiet";
+        int parent;
+        bool upgrade = args.Length == 2 && args[0] == "/update" && Int32.TryParse(args[1], out parent);
+        if (upgrade)
+        {
+            try {
+                try { using (var prior = Process.GetProcessById(Int32.Parse(args[1]))) {
+                    if (String.Equals(prior.MainModule.FileName, AppFile, StringComparison.OrdinalIgnoreCase) && !prior.WaitForExit(15000))
+                        throw new IOException("Açık indirme penceresi kapanmadı.");
+                } } catch (ArgumentException) { }
+                Install(delegate {});
+                Process.Start(AppFile);
+                return 0;
+            } catch (Exception e) { MessageBox.Show("Güncelleme tamamlanamadı. " + e.Message, "CANCKA-Downloader"); return 1; }
+        }
+        if (silent)
+        {
+            try { Install(delegate {}); return 0; }
+            catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+        }
+        Application.EnableVisualStyles();
+        var form = new Form { Text = "CANCKA-Downloader kurulumu", ClientSize = new Size(520, 160),
+            FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
+            MaximizeBox = false, Font = new Font("Segoe UI", 10) };
+        var label = new Label { Left = 20, Top = 16, Width = 478, Height = 82, Text = "Kurulum hazırlanıyor…" };
+        var open = new Button { Text = "CANCKA-Downloader’i aç", Left = 20, Top = 107, Width = 157, Height = 32, Enabled = false };
+        var extension = new Button { Text = "Eklenti klasörünü aç", Left = 188, Top = 107, Width = 180, Height = 32, Enabled = false };
+        form.Controls.AddRange(new Control[] { label, open, extension });
+        open.Click += delegate { Process.Start(AppFile); form.Close(); };
+        extension.Click += delegate { Process.Start("explorer.exe", "\"" + ChromeFolder + "\""); };
+        bool busy = true;
+        form.FormClosing += delegate(object sender, FormClosingEventArgs e) { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
+        form.Shown += async delegate {
+            try {
+                await Task.Run(() => Install(message => form.BeginInvoke(new Action(() => label.Text = message))));
+                label.Text = "Kurulum tamamlandı. Chrome düğmesi için chrome://extensions sayfasında Geliştirici modu → Paketlenmemiş öğe yükle adımlarıyla aşağıdaki eklenti klasörünü seç.";
+                open.Enabled = extension.Enabled = true;
+            } catch (Exception e) { label.Text = "Kurulum tamamlanamadı. " + e.Message; }
+            finally { busy = false; }
+        };
+        Application.Run(form);
+        return 0;
+    }
+
+    static string Hash(string file)
+    {
+        using (var algorithm = SHA256.Create())
+        using (var data = File.OpenRead(file)) return BitConverter.ToString(algorithm.ComputeHash(data)).Replace("-", "");
+    }
+
+    static void Publish(string source, string target)
+    {
+        if (File.Exists(target) && Hash(source) == Hash(target)) return;
+        // Stage on the destination volume, including when TEMP is redirected.
+        string staged = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try {
+            File.Copy(source, staged);
+            if (File.Exists(target)) File.Replace(staged, target, null);
+            else File.Move(staged, target);
+        } finally { if (File.Exists(staged)) File.Delete(staged); }
+    }
+
+    static void Runtime(string name, string expected, string url, string zipHash, string temp, Action<string> progress)
+    {
+        string dest = Path.Combine(Root, "motor", name);
+        if (File.Exists(dest) && Hash(dest) == expected) return;
+        foreach (string previous in new[] { "Media Downloader - Orijinal Ses", "CANCKA-Media" })
+        {
+            string local = Path.Combine(Programs, previous, "local", "bin", name);
+            if (File.Exists(local) && Hash(local) == expected) { Publish(local, dest); return; }
+        }
+        progress(name + " indiriliyor…");
+        var binary = Path.Combine(temp, name);
+        var asset = zipHash == null ? binary : binary + ".zip";
+        using (var web = new WebClient())
+        {
+            web.Headers[HttpRequestHeader.UserAgent] = "CANCKA-Downloader/1.0";
+            web.DownloadFile(url, asset);
+        }
+        if (zipHash != null)
+        {
+            if (Hash(asset) != zipHash) throw new InvalidDataException("Arşiv doğrulanamadı.");
+            using (var archive = ZipFile.OpenRead(asset)) archive.GetEntry(name).ExtractToFile(binary);
+        }
+        if (Hash(binary) != expected) throw new InvalidDataException(name + " doğrulanamadı.");
+        Publish(binary, dest);
+    }
+
+    static void Resource(string resource, string target, string temp)
+    {
+        var file = Path.Combine(temp, resource);
+        using (var source = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
+        using (var bytes = File.Create(file)) source.CopyTo(bytes);
+        Publish(file, target);
+    }
+
+    static void Ffmpeg(string temp, Action<string> progress)
+    {
+        string dest = Directory.CreateDirectory(Path.Combine(Root, "motor", "ffmpeg")).FullName;
+        Dictionary<string,string> files;
+        using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("ffmpeg.json")))
+            files = new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(reader.ReadToEnd());
+        string[] locations = { dest, Path.Combine(Programs, "Media Downloader - Orijinal Ses", "local", "bin", "ffmpeg-n9.0-win64-gpl-shared", "bin"),
+            Path.Combine(Programs, "CANCKA-Media", "local", "bin", "ffmpeg-n9.0-win64-gpl-shared", "bin") };
+        foreach (var folder in locations)
+        {
+            bool valid = true;
+            foreach (var entry in files) {
+                var path = Path.Combine(folder, entry.Key);
+                if (!File.Exists(path) || Hash(path) != entry.Value) { valid = false; break; }
+            }
+            if (!valid) continue;
+            if (folder != dest) foreach (var name in files.Keys) Publish(Path.Combine(folder, name), Path.Combine(dest, name));
+            return;
+        }
+        progress("Video birleştirme bileşeni indiriliyor…");
+        string zip = Path.Combine(temp, "ffmpeg.zip");
+        using (var web = new WebClient()) web.DownloadFile("https://github.com/mhogomchungu/packages/releases/download/latest/ffmpeg-n9.0-win64-gpl-shared.zip", zip);
+        if (Hash(zip) != "23DA05B0380DB3BECDD519455D196F164BE5696E777125AEE91BF96367AA3223") throw new InvalidDataException("FFmpeg arşivi doğrulanamadı.");
+        using (var archive = ZipFile.OpenRead(zip))
+        {
+            foreach (var entry in files) {
+                var file = Path.Combine(temp, entry.Key);
+                archive.GetEntry("ffmpeg-n9.0-win64-gpl-shared/bin/" + entry.Key).ExtractToFile(file);
+                if (Hash(file) != entry.Value) throw new InvalidDataException(entry.Key + " doğrulanamadı.");
+                Publish(file, Path.Combine(dest, entry.Key));
+            }
+        }
+    }
+
+    static void Install(Action<string> progress)
+    {
+        if (!Environment.Is64BitOperatingSystem) throw new PlatformNotSupportedException("64 bit Windows gerekiyor.");
+        bool acquired;
+        using (var gate = new Mutex(true, @"Local\CANCKADownloader-Install", out acquired))
+        {
+            if (!acquired) throw new InvalidOperationException("Kurulum zaten açık.");
+            string temp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "cancka-" + Guid.NewGuid().ToString("N"))).FullName;
+            try
+            {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                Directory.CreateDirectory(Path.Combine(Root, "motor"));
+                Directory.CreateDirectory(ChromeFolder);
+                Runtime("yt-dlp.exe", YtHash, "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2026.11.24.232653/yt-dlp.exe", null, temp, progress);
+                Runtime("deno.exe", DenoHash, "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip", DenoZipHash, temp, progress);
+                Ffmpeg(temp, progress);
+                Resource("app.exe", AppFile, temp);
+                foreach (string name in IconsAndScripts) Resource(name, Path.Combine(ChromeFolder, name), temp);
+                string manifest = Path.Combine(Root, "native.json");
+                var config = new { name = "com.cancka.downloader", description = "CANCKA-Downloader", path = AppFile,
+                    type = "stdio", allowed_origins = new[] { "chrome-extension://jabgpmbbojbpnddjileghfhmcgjecmno/" } };
+                string staged = Path.Combine(temp, "native.json");
+                File.WriteAllText(staged, new JavaScriptSerializer().Serialize(config), new UTF8Encoding(false));
+                Publish(staged, manifest);
+                using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Google\Chrome\NativeMessagingHosts\com.cancka.downloader"))
+                    key.SetValue("", manifest, RegistryValueKind.String);
+                var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                dynamic shortcut = shell.CreateShortcut(Path.Combine(desktop, "CANCKA-Downloader.lnk"));
+                shortcut.TargetPath = AppFile;
+                shortcut.WorkingDirectory = Root;
+                shortcut.Save();
+            }
+            finally { Directory.Delete(temp, true); }
+        }
+    }
+}
