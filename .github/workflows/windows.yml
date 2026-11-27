@@ -48,8 +48,15 @@ jobs:
       - name: Build uninstaller
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'nsis.zip'
-          Invoke-WebRequest 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -OutFile $zip
-          if ((Get-FileHash $zip).Hash -ne 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8') { throw 'NSIS archive hash mismatch' }
+          $verified = $false
+          foreach ($mirror in 'netix','phoenixnap','pilotfiber','master') {
+            try {
+              Invoke-WebRequest "https://$mirror.dl.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip" -OutFile $zip -TimeoutSec 25
+              $verified = (Get-FileHash $zip).Hash -eq 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8'
+              if ($verified) { break }
+            } catch { Write-Warning "NSIS mirror $mirror unavailable." }
+          }
+          if (!$verified) { throw 'Could not retrieve a verified NSIS archive' }
           Expand-Archive $zip "$env:RUNNER_TEMP/nsis"
           ./build.ps1 -Stage Uninstaller -MakeNsis "$env:RUNNER_TEMP/nsis/nsis-3.13/makensis.exe"
       - name: Sign uninstaller
