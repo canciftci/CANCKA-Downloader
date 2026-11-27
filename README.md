@@ -19,7 +19,7 @@ Ses yeniden kodlanmaz. Örneğin YouTube’un sunduğu Opus akışı WebM, AAC a
 
 Pano takibi başlangıçta kapalıdır. Bir YouTube bağlantısını kopyaladığında indirme başlasın istiyorsan **Bağlantıyı kopyalayınca da indir** seçeneğini aç.
 
-**Ayarlar** menüsünden Windows ile başlatmayı, sistem tepsisine küçültmeyi ve Chrome’daki indirme düğmesini yönetebilirsin. Yeni sürümleri uygulama içinden **Güncellemeyi denetle** ile kurabilirsin.
+**Ayarlar** menüsünden Windows ile başlatmayı, sistem tepsisine küçültmeyi ve Chrome’daki indirme düğmesini yönetebilirsin. İmzalı 1.2.7 ve sonraki sürümlerde **İmzalı güncellemeleri otomatik yükle** açıkken uygulama açılışta ve çalışırken 15 dakikada bir yeni sürümü kontrol eder. İndirme sırası doluyken kurulumu erteler. Seçeneği kapattığında **Güncellemeyi denetle** ile istediğin zaman güncelleyebilirsin.
 
 ## Derleme ve sürüm
 
@@ -29,4 +29,4 @@ Kaldırmak için Windows Ayarları → Yüklü uygulamalar veya Denetim Masası 
 
 İmzalı dağıtım için Windows SDK SignTool ve doğrulanmış yayıncı sertifikasıyla `./build.ps1 -Release -SignerThumbprint <parmak-izi>` çalıştır. Bu işlem ana uygulamayı, bakım aracını, kaldırıcıyı ve kurucuyu zaman damgasıyla imzalar.
 
-Yeni bir kararlı sürüm yayımlarken `src/Product.cs` ve `src/Updates.cs` içindeki sürüm numaralarını birlikte artır. Kurucuyu `CANCKA-Downloader-Kur.exe` adıyla `vX.Y.Z` etiketli GitHub Release’e ekle ve **Set as the latest release** seçili olarak yayımla. Web sitesindeki indirme düğmesi ve uygulamanın güncelleyicisi bu sürümü kullanır.
+Yeni bir kararlı sürüm için `src/Product.cs` içindeki sürümü artır. Değişiklikler GitHub’daki main dalına ulaştığında `./publish.ps1 -SignerThumbprint <parmak-izi>` imzalı derlemeyi yapar ve kararlı sürümü yayımlar. Windows kurucusu, sitedeki indirme bağlantısı ve uygulamanın güncelleyicisi aynı GitHub Release’i kullanır. 1.2.6 kullananlar ilk imzalı sürüme **Güncellemeyi denetle** düğmesiyle geçebilir.

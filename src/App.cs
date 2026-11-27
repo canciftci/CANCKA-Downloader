@@ -11,8 +11,10 @@ namespace CanckaDownloader
         [STAThread]
         static int Main(string[] args)
         {
-            bool startup = args.Length == 1 && args[0] == "/startup";
-            if (args.Length > 0 && !startup)
+            bool resume = args.Length > 0 && args[0] == "/resume";
+            bool startup = (args.Length == 1 && args[0] == "/startup") ||
+                (resume && args.Length == 2 && args[1] == "/startup");
+            if (args.Length > 0 && !startup && !(resume && args.Length == 1))
                 return 2;
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
             Mutex removing;
@@ -24,7 +26,7 @@ namespace CanckaDownloader
             {
                 if (!first) { show.Set(); return 0; }
                 InstallFiles.RetireSingleFileEngine();
-                using (var window = new MainWindow(startup))
+                using (var window = new MainWindow(startup, resume))
                 {
                     var handle = window.Handle;
                     var listener = ThreadPool.RegisterWaitForSingleObject(show, delegate {

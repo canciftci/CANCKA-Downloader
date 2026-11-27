@@ -52,14 +52,14 @@ namespace CanckaDownloader
         readonly RadioButton audioMode = new RadioButton { Text = Language.T("Ses", "Audio") };
         readonly RadioButton videoMode = new RadioButton { Text = Language.T("Video + ses", "Video + audio") };
         readonly SurfaceButton update = new SurfaceButton { Text = Language.T("Güncellemeyi denetle", "Check for updates") };
-        readonly Timer updateTimer = new Timer { Interval = 6 * 60 * 60 * 1000 };
+        readonly Timer updateTimer = new Timer { Interval = 15 * 60 * 1000 };
         const int MaxActive = 3;
         int activeCount, sequence;
         bool running { get { return activeCount > 0 || queue.Count > 0; } }
         FormWindowState lastVisibleState = FormWindowState.Normal;
         bool exiting, listening, refreshingMode, updating;
 
-        public MainWindow(bool startup)
+        public MainWindow(bool startup, bool resume = false)
         {
             overlay = new BrowserOverlay(Submit, ChromeAddress.GetForegroundWindow);
             Text = Language.Name;
@@ -115,7 +115,7 @@ namespace CanckaDownloader
             startupItem.Click += delegate { Preferences.Startup = !Preferences.Startup; };
             var trayItem = settingsMenu.Items.Add(Language.T("Sistem tepsisine küçült", "Minimize to system tray")) as ToolStripMenuItem;
             trayItem.Click += delegate { Preferences.Set("Tray", !Preferences.Get("Tray", true)); };
-            var autoItem = settingsMenu.Items.Add(Language.T("Güncellemeleri otomatik kontrol et", "Automatically check for updates")) as ToolStripMenuItem;
+            var autoItem = settingsMenu.Items.Add(Language.T("İmzalı güncellemeleri otomatik yükle", "Install signed updates automatically")) as ToolStripMenuItem;
             autoItem.Click += delegate {
                 bool enabled = !Preferences.Get("AutoUpdate", true);
                 Preferences.Set("AutoUpdate", enabled);
@@ -171,7 +171,7 @@ namespace CanckaDownloader
                 if (startup && Preferences.Get("Tray", true)) Hide();
                 updateTimer.Tick += delegate { if (Preferences.Get("AutoUpdate", true)) CheckUpdate(false); };
                 updateTimer.Start();
-                if (Preferences.Get("AutoUpdate", true)) CheckUpdate(false);
+                if (!resume && Preferences.Get("AutoUpdate", true)) CheckUpdate(false);
             };
             FormClosing += delegate(object s, FormClosingEventArgs e) {
                 if (e.CloseReason == CloseReason.UserClosing && !exiting) {
@@ -196,28 +196,37 @@ namespace CanckaDownloader
         }
         async void CheckUpdate(bool install)
         {
-            if (updating || (install && running)) {
+            if (updating || running) {
                 if (install && running) status.Text = Language.T("Güncelleme için indirmelerin bitmesini bekle.", "Wait for your downloads to finish before updating.");
                 return;
             }
             updating = true;
             update.Enabled = false;
+            string installer = null;
             try {
                 var next = await Updates.Check();
                 if (IsDisposed) return;
                 if (next == null) { if (install) status.Text = Language.T("Güncel sürümü kullanıyorsun · ", "You have the latest version · ") + Updates.VersionName; return; }
                 update.Text = Language.T("Güncelle · ", "Update · ") + next.Version;
-                if (!install) return;
-                status.Text = Language.T("Güncelleme indiriliyor…", "Downloading update…");
-                Enabled = false;
-                var installer = await next.GetInstaller();
-                if (running || IsDisposed) return;
-                Process.Start(installer, "/update " + Process.GetCurrentProcess().Id);
-                exiting = true;
-                Close();
+                if (running || (!install && !Preferences.Get("AutoUpdate", true))) return;
+                if (install) status.Text = Language.T("Güncelleme indiriliyor…", "Downloading update…");
+                installer = await next.GetInstaller();
+                using (var locked = new FileStream(installer, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                    await Task.Run(() => next.Verify(installer));
+                    if (running || IsDisposed || exiting || (!install && !Preferences.Get("AutoUpdate", true))) return;
+                    var args = "/update " + Process.GetCurrentProcess().Id + (Visible ? "" : " /startup");
+                    Process.Start(new ProcessStartInfo(installer, args) { UseShellExecute = false });
+                    installer = null;
+                    exiting = true;
+                    Close();
+                }
             }
             catch (Exception e) { if (install && !IsDisposed) status.Text = Language.T("Güncelleme tamamlanamadı. ", "Update failed. ") + e.Message; }
-            finally { updating = false; if (!IsDisposed) { Enabled = true; update.Enabled = true; } }
+            finally {
+                if (installer != null) Updates.Discard(installer);
+                updating = false;
+                if (!IsDisposed) update.Enabled = true;
+            }
         }
 
         void UpdateListener()

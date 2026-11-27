@@ -32,7 +32,8 @@ internal static class Setup
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
         bool silent = args.Length == 1 && args[0] == "/quiet";
         int parent;
-        bool upgrade = args.Length == 2 && args[0] == "/update" && Int32.TryParse(args[1], out parent);
+        bool tray = args.Length == 3 && args[2] == "/startup";
+        bool upgrade = (args.Length == 2 || tray) && args[0] == "/update" && Int32.TryParse(args[1], out parent);
         if (upgrade)
         {
             try {
@@ -41,9 +42,16 @@ internal static class Setup
                         throw new IOException(Language.T("Açık indirme penceresi kapanmadı.", "The running application did not close."));
                 } } catch (ArgumentException) { }
                 Install(delegate {});
-                Process.Start(AppFile);
+                Process.Start(AppFile, tray ? "/startup" : "");
                 return 0;
-            } catch (Exception e) { BrandWindow.ShowDetail(null, Language.T("Güncelleme tamamlanamadı. ", "Update failed. ") + e.Message); return 1; }
+            } catch (Exception e) {
+                if (File.Exists(AppFile)) {
+                    try { Process.Start(AppFile, tray ? "/resume /startup" : "/resume"); }
+                    catch (System.ComponentModel.Win32Exception) {}
+                }
+                if (!tray) BrandWindow.ShowDetail(null, Language.T("Güncelleme tamamlanamadı. ", "Update failed. ") + e.Message);
+                return 1;
+            }
         }
         if (silent)
         {
