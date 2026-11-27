@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -14,10 +13,9 @@ namespace CanckaDownloader
     // These windows stay out of Alt+Tab and never take the keyboard from the browser.
     internal class FloatingWindow : Form
     {
-        readonly bool clickThrough;
-        public FloatingWindow(bool clickThrough)
+
+        public FloatingWindow()
         {
-            this.clickThrough = clickThrough;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -31,7 +29,6 @@ namespace CanckaDownloader
             get {
                 var cp = base.CreateParams;
                 cp.ExStyle |= 0x08000000 | 0x80; // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
-                if (clickThrough) cp.ExStyle |= 0x80000 | 0x20; // layered and mouse-transparent across processes
                 return cp;
             }
         }
@@ -39,16 +36,6 @@ namespace CanckaDownloader
         {
             if (m.Msg == 0x21) { m.Result = new IntPtr(3); return; } // MA_NOACTIVATE
             base.WndProc(ref m);
-        }
-        public void RoundCorners(int diameter)
-        {
-            int d = Math.Max(2, Math.Min(diameter, Math.Min(Height, Width)));
-            using (var path = new GraphicsPath()) {
-                path.AddArc(0, 0, d, d, 180, 90); path.AddArc(Width-d, 0, d, d, 270, 90);
-                path.AddArc(Width-d, Height-d, d, d, 0, 90); path.AddArc(0, Height-d, d, d, 90, 90);
-                path.CloseFigure();
-                var old = Region; Region = new Region(path); if (old != null) old.Dispose();
-            }
         }
     }
 
@@ -89,42 +76,47 @@ namespace CanckaDownloader
             if (logo == null || logo.Current.IsOffscreen || page.IsEmpty) return Rectangle.Empty;
             var mark = logo.Current.BoundingRectangle;
             double scale = dpi / 96.0;
-            if (mark.IsEmpty || mark.Width < 20 * scale || mark.Left > page.Left + 145 * scale ||
-                mark.Top < page.Top - 2 * scale || mark.Bottom > page.Top + 86 * scale) return Rectangle.Empty;
-
-            // Walk only the logo's ancestors to find its navigation row on YouTube and YouTube Music.
+            if (mark.IsEmpty || mark.Width < 1 || mark.Height < 1 || !page.IntersectsWith(mark)) return Rectangle.Empty;
             var row = TreeWalker.ControlViewWalker.GetParent(logo);
-            while (row != null) {
+            while (row != null && row.Current.ControlType != ControlType.Document) {
                 var rect = row.Current.BoundingRectangle;
-                if (!rect.IsEmpty && rect.Width >= page.Width * .85 && rect.Height <= 100 * scale) break;
-                if (row.Current.ControlType == ControlType.Document) return Rectangle.Empty;
+                // All three rectangles come from the same rendered page and include browser zoom.
+                if (!rect.IsEmpty && rect.Width >= page.Width * .85 && rect.Height <= mark.Height * 3.5 &&
+                    rect.Top <= page.Top + mark.Height / 2 && rect.Bottom >= page.Top + mark.Height / 2) break;
                 row = TreeWalker.ControlViewWalker.GetParent(row);
             }
-            if (row == null) return Rectangle.Empty;
-            int gap = (int)Math.Ceiling(8 * scale);
-            int left = (int)Math.Ceiling(mark.Right) + gap;
-            int right = (int)Math.Floor(Math.Min(page.Right, row.Current.BoundingRectangle.Right)) - gap;
-            double middle = mark.Top + mark.Height / 2;
-            int height = (int)Math.Round(30 * scale);
-            int top = (int)Math.Round(middle - height / 2.0);
-            // Layout groups also cover blank header space. Reserve the hit areas of actual controls.
+            if (row == null || row.Current.ControlType == ControlType.Document) return Rectangle.Empty;
+            var header = row.Current.BoundingRectangle;
+            header.Intersect(page);
+            if (header.IsEmpty) return Rectangle.Empty;
+            int gap = Math.Max(2, (int)Math.Ceiling(Math.Min(8 * scale, header.Height / 7)));
+            int height = Math.Min((int)Math.Round(30 * scale), (int)header.Height - 2 * gap);
+            if (height < 16 * scale) return Rectangle.Empty;
+            int top = Math.Max((int)Math.Ceiling(header.Top) + gap, Math.Min((int)(header.Bottom - gap) - height,
+                (int)Math.Round(mark.Top + (mark.Height - height) / 2)));
+
+            int left = Math.Max((int)Math.Ceiling(mark.Right), (int)Math.Ceiling(header.Left)) + gap;
+            int end = (int)Math.Floor(header.Right) - gap;
             var cache = new CacheRequest();
             cache.Add(AutomationElement.BoundingRectangleProperty);
             cache.Add(AutomationElement.ControlTypeProperty);
+            cache.Add(AutomationElement.IsOffscreenProperty);
             using (cache.Activate()) {
                 foreach (AutomationElement item in row.FindAll(TreeScope.Descendants, HeaderControls)) {
                     var box = item.Cached.BoundingRectangle;
-                    if (box.IsEmpty || box.Width <= 0 || box.Top >= top + height || box.Bottom <= top ||
-                        box.Right <= mark.Right + 1) continue;
+                    if (item.Cached.IsOffscreen || box.IsEmpty || box.Width <= 0 ||
+                        box.Top >= top + height + gap || box.Bottom <= top - gap) continue;
                     var type = item.Cached.ControlType;
-                    int inset = type == ControlType.ComboBox || type == ControlType.Edit ? (int)Math.Ceiling(44 * scale) : 0;
-                    right = Math.Min(right, (int)Math.Floor(box.Left) - inset - gap);
+                    // The input's editable rectangle excludes the leading icon and the rounded border.
+                    int inset = type == ControlType.ComboBox || type == ControlType.Edit ? (int)Math.Ceiling(header.Height * .8) : 0;
+                    if ((int)Math.Ceiling(box.Right) + gap + inset <= left) continue;
+                    end = Math.Min(end, (int)Math.Floor(box.Left) - gap - inset);
                 }
             }
             int width = (int)Math.Round(128 * scale);
-            if (right - left < width) width = (int)Math.Round(72 * scale);
-            if (right - left < width) width = height;
-            return right - left >= width ? new Rectangle(left, top, width, height) : Rectangle.Empty;
+            if (end - left < width) width = (int)Math.Round(72 * scale);
+            if (end - left < width) width = height;
+            return end - left >= width ? new Rectangle(left, top, width, height) : Rectangle.Empty;
         }
 
         // Called serially on a worker thread. Never read a web page's editable controls.
@@ -180,8 +172,8 @@ namespace CanckaDownloader
         readonly ToolTip hint = new ToolTip();
         VideoTab tab;
         bool reading;
-        string requested;
-        public BrowserOverlay(Action<string> download, Func<IntPtr> foregroundWindow) : base(false)
+        VideoTab pressed, requested;
+        public BrowserOverlay(Action<string> download, Func<IntPtr> foregroundWindow)
         {
             submit = download;
             foreground = foregroundWindow;
@@ -193,21 +185,36 @@ namespace CanckaDownloader
             ForeColor = Color.White;
             Cursor = Cursors.Hand;
             poll.Tick += delegate { RefreshTab(); };
-            MouseClick += delegate(object sender, MouseEventArgs e) {
-                if (e.Button != MouseButtons.Left || tab == null || tab.Window != foreground()) return;
-                requested = tab.Id;
+            MouseDown += delegate(object sender, MouseEventArgs e) {
+                pressed = e.Button == MouseButtons.Left ? tab : null;
+                if (pressed != null) Capture = true;
+            };
+            MouseCaptureChanged += delegate { if (!Capture) pressed = null; };
+            MouseUp += delegate(object sender, MouseEventArgs e) {
+                if (e.Button != MouseButtons.Left) return;
+                var start = pressed;
+                pressed = null;
+                Capture = false;
+                if (!ClientRectangle.Contains(e.Location) ||
+                    !SameTarget(start, tab) || tab.Window != foreground()) return;
+                requested = start;
                 RefreshTab();
             };
         }
+        static bool SameTarget(VideoTab a, VideoTab b)
+        {
+            return a != null && b != null && a.Id == b.Id && a.Window == b.Window && a.Button == b.Button;
+        }
+
         public void Watch(bool enabled)
         {
             poll.Enabled = enabled;
-            if (!enabled) { tab = null; requested = null; Hide(); }
+            if (!enabled) { tab = pressed = requested = null; Hide(); }
         }
         async void RefreshTab()
         {
             IntPtr window = foreground();
-            if (tab != null && tab.Window != window) { tab = null; requested = null; Hide(); }
+            if (tab != null && tab.Window != window) { tab = pressed = requested = null; if (!Capture) Hide(); }
             if (reading) return;
             reading = true;
             // Consume clicks only in a read that starts after the click.
@@ -215,17 +222,25 @@ namespace CanckaDownloader
             try {
                 var current = await Task.Run(() => reader.Read(window));
                 if (IsDisposed || !poll.Enabled) return;
-                if (current == null || window != foreground()) { tab = null; Hide(); return; }
+                if (window != foreground()) current = null;
+                // Keep the original mouse target until release. Underlying links must not receive the mouse-up.
+                if (Capture && !SameTarget(tab, current)) {
+                    pressed = requested = null;
+                    tab = current;
+                    return;
+                }
+                if (current == null) { tab = pressed = requested = null; if (!Capture) Hide(); return; }
+                if (Capture && Bounds != current.Button) { pressed = null; tab = current; return; }
+                if (!SameTarget(tab, current)) pressed = null;
                 tab = current;
                 var bounds = current.Button;
-                if (bounds.Size != Size) { Bounds = bounds; RoundCorners(bounds.Height); }
-                else if (Location != bounds.Location) Location = bounds.Location;
+                if (Bounds != bounds) Bounds = bounds;
                 if (!Visible) Show();
                 // Chrome can cover a still-visible badge during fast tab/window switches.
                 var under = WindowFromPoint(new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2));
                 if (GetAncestor(under, 2) == window)
                     SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); // TOPMOST, no move/size/activation
-                if (click == current.Id) submit("https://youtu.be/" + current.Id);
+                if (SameTarget(click, current)) submit("https://youtu.be/" + current.Id);
             }
             finally { reading = false; }
         }

@@ -8,7 +8,7 @@ Windows için YouTube ve YouTube Music indiricisi. Şarkıları YouTube’un sun
 
 Windows 10 veya 11’in 64 bit sürümünde kurucuyu aç. İlk kurulumda gerekli bileşenler internetten indirilir.
 
-- **Bağlantıdan indir.** YouTube bağlantısını uygulamaya yapıştır. Dosyalar Windows’un **İndirilenler** klasörüne kaydedilir. **Dosyayı göster** ile seçili dosyayı açılan klasörde bulabilirsin.
+- **Bağlantıdan indir.** YouTube bağlantısını uygulamaya yapıştır. Dosyalar Windows’un **İndirilenler** klasörüne kaydedilir. İnen şarkının satırına tıklayınca dosya klasöründe seçilir. Tamamlandı bildiriminden de **Klasörde göster** seçeneğini kullanabilirsin.
 - **Chrome’dan indir.** CANCKA açıkken bir YouTube videosuna git. YouTube logosunun sağında **CANCKA İndir** düğmesine bas. Alan daraldığında aynı yerde CANCKA simgesi görünür. Uygulama sistem tepsisindeyken de çalışır.
 - **Biçimi seç.** İlk kurulumda **Ses** seçilidir. **Video + ses** seçersen program bu tercihi sonraki indirmelerde de kullanır.
 

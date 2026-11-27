@@ -33,6 +33,10 @@ namespace CanckaDownloader
     {
         [DllImport("user32.dll")] static extern bool AddClipboardFormatListener(IntPtr hwnd);
         [DllImport("user32.dll")] static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+        [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
+        static extern int SHParseDisplayName(string name, IntPtr bindContext, out IntPtr item, uint attrs, IntPtr outAttrs);
+        [DllImport("shell32.dll")]
+        static extern int SHOpenFolderAndSelectItems(IntPtr item, uint count, IntPtr children, uint flags);
         const string Prefs = @"HKEY_CURRENT_USER\Software\CANCKA\Downloader";
         readonly PasteField field = new PasteField();
         readonly CheckBox monitor = new CheckBox();
@@ -75,12 +79,27 @@ namespace CanckaDownloader
             };
             history.IntegralHeight = false;
             history.HorizontalScrollbar = true;
-            history.SelectedIndexChanged += delegate { reveal.Enabled = history.SelectedItem != null; };
-            history.DoubleClick += delegate { Reveal(); };
-            reveal.Text = "Dosyayı göster";
+            history.SelectedIndexChanged += delegate {
+                var entry = history.SelectedItem as Entry;
+                reveal.Enabled = entry != null && entry.FilePath != null;
+            };
+            Entry pressedEntry = null;
+            history.MouseDown += delegate(object sender, MouseEventArgs e) {
+                pressedEntry = e.Button == MouseButtons.Left ? EntryAt(e.Location) : null;
+            };
+            history.MouseClick += delegate(object sender, MouseEventArgs e) {
+                var entry = EntryAt(e.Location);
+                if (e.Button == MouseButtons.Left && entry != null && entry == pressedEntry) Reveal(entry);
+                pressedEntry = null;
+            };
+            history.KeyDown += delegate(object sender, KeyEventArgs e) {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Reveal(history.SelectedItem as Entry); }
+            };
+            notice.ShowInFolder += ShowInFolder;
+            reveal.Text = "Klasörde göster";
             reveal.Enabled = false;
-            reveal.Click += delegate { Reveal(); };
-            folder.Click += delegate { Process.Start("explorer.exe", "\"" + Audio.Downloads() + "\""); };
+            reveal.Click += delegate { Reveal(history.SelectedItem as Entry); };
+            folder.Click += delegate { ShowInFolder(null); };
             var settingsMenu = new ContextMenuStrip();
             var logoItem = (ToolStripMenuItem)settingsMenu.Items.Add("YouTube’da indirme logosunu göster");
             logoItem.Click += delegate {
@@ -191,13 +210,32 @@ namespace CanckaDownloader
             public string FilePath, Detail;
             public override string ToString() { return FilePath == null ? Detail : Path.GetFileName(FilePath); }
         }
-        void Reveal()
+        Entry EntryAt(Point location)
         {
-            var entry = history.SelectedItem as Entry;
+            int index = history.IndexFromPoint(location);
+            return index >= 0 ? history.Items[index] as Entry : null;
+        }
+        void Reveal(Entry entry)
+        {
             if (entry == null) return;
             if (entry.FilePath == null) { MessageBox.Show(this, entry.Detail, Text); return; }
-            if (File.Exists(entry.FilePath)) Process.Start("explorer.exe", "/select,\"" + entry.FilePath + "\"");
-            else status.Text = "Dosya taşınmış veya silinmiş.";
+            ShowInFolder(entry.FilePath);
+        }
+        void ShowInFolder(string filePath)
+        {
+            try {
+                if (filePath == null) {
+                    Process.Start("explorer.exe", "\"" + Audio.Downloads() + "\"");
+                    return;
+                }
+                if (!File.Exists(filePath)) { status.Text = "Dosya taşınmış veya silinmiş."; return; }
+                IntPtr item;
+                Marshal.ThrowExceptionForHR(SHParseDisplayName(filePath, IntPtr.Zero, out item, 0, IntPtr.Zero));
+                try { Marshal.ThrowExceptionForHR(SHOpenFolderAndSelectItems(item, 0, IntPtr.Zero, 0)); }
+                finally { Marshal.FreeCoTaskMem(item); }
+            } catch (Exception ex) {
+                status.Text = "Klasör gösterilemedi. " + ex.Message;
+            }
         }
         async void Submit(string url)
         {
@@ -222,11 +260,11 @@ namespace CanckaDownloader
                     try {
                         entry.FilePath = await Task.Run(() => Audio.Download("https://youtu.be/" + current.Id, current.Video));
                         status.Text = "Dosya hazır · " + clock.Elapsed.TotalSeconds.ToString("0.0") + " sn";
-                        notice.Finished(true, Path.GetFileName(entry.FilePath));
+                        notice.Finished(true, Path.GetFileName(entry.FilePath), entry.FilePath);
                     } catch (Exception e) {
                         entry.Detail = current.Id + " · " + e.Message;
-                        status.Text = "İndirme tamamlanamadı. Ayrıntı için satıra çift tıkla.";
-                        notice.Finished(false, "Ayrıntılar CANCKA indirme listesinde.");
+                        status.Text = "İndirme tamamlanamadı. Ayrıntı için satıra tıkla.";
+                        notice.Finished(false, "Ayrıntılar CANCKA indirme listesinde.", null);
                     }
                     pending.Remove(current.Key);
                     emptyHistory.Visible = false;
