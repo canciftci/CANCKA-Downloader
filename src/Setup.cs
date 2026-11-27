@@ -49,12 +49,24 @@ internal static class Setup
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         }
         Application.EnableVisualStyles();
-        var form = new Form { Text = "CANCKA-Downloader kurulumu", ClientSize = new Size(520, 160),
-            FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
-            MaximizeBox = false, Font = new Font("Segoe UI", 10) };
-        var label = new Label { Left = 20, Top = 16, Width = 478, Height = 82, Text = "Kurulum hazırlanıyor…" };
-        var open = new Button { Text = "CANCKA-Downloader’i aç", Left = 20, Top = 107, Width = 157, Height = 32, Enabled = false };
-        form.Controls.AddRange(new Control[] { label, open });
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        var form = new Form { Text = "CANCKA-Downloader kurulumu", Font = new Font("Segoe UI", 10),
+            StartPosition = FormStartPosition.CenterScreen, MaximizeBox = false, BackColor = Color.FromArgb(242,245,241),
+            Size = new Size(Math.Min(510,area.Width),Math.Min(310,area.Height)) };
+        var page = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, ColumnCount = 1, RowCount = 3 };
+        page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        page.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var heading = new Label { Text = "CANCKA   /   Kurulum", AutoSize = true, Dock = DockStyle.Fill,
+            Margin = Padding.Empty, Padding = new Padding(18,12,18,12), BackColor = Color.FromArgb(19,56,47),
+            ForeColor = Color.White, Font = new Font("Segoe UI Semibold",16) };
+        var label = new Label { Text = "Kurulum hazırlanıyor…", AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(18) };
+        var open = new Button { Text = "Uygulamayı aç", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Anchor = AnchorStyles.Left, Padding = new Padding(12,4,12,4), Margin = new Padding(18,4,18,16),
+            ForeColor = Color.White, BackColor = Color.FromArgb(29,95,73), FlatStyle = FlatStyle.Flat, Enabled = false };
+        page.Controls.Add(heading,0,0); page.Controls.Add(label,0,1); page.Controls.Add(open,0,2);
+        form.Controls.Add(page);
         open.Click += delegate { Process.Start(AppFile); form.Close(); };
         bool busy = true;
         form.FormClosing += delegate(object sender, FormClosingEventArgs e) { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };

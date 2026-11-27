@@ -29,7 +29,7 @@ namespace CanckaDownloader
         }
     }
 
-    sealed class MainWindow : Form
+    sealed partial class MainWindow : Form
     {
         [DllImport("user32.dll")] static extern bool AddClipboardFormatListener(IntPtr hwnd);
         [DllImport("user32.dll")] static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
@@ -37,7 +37,7 @@ namespace CanckaDownloader
         readonly PasteField field = new PasteField();
         readonly CheckBox monitor = new CheckBox();
         readonly ListBox history = new ListBox();
-        readonly Button reveal = new Button();
+        readonly SurfaceButton reveal = new SurfaceButton();
         readonly Label status = new Label();
         readonly NotifyIcon tray;
         readonly BrowserOverlay overlay;
@@ -47,7 +47,7 @@ namespace CanckaDownloader
         readonly HashSet<string> pending = new HashSet<string>();
         readonly RadioButton audioMode = new RadioButton { Text = "Ses" };
         readonly RadioButton videoMode = new RadioButton { Text = "Video + ses" };
-        readonly Button update = new Button { Text = "Güncellemeyi denetle" };
+        readonly SurfaceButton update = new SurfaceButton { Text = "Güncellemeyi denetle" };
         readonly Timer updateTimer = new Timer { Interval = 6 * 60 * 60 * 1000 };
         bool running, exiting, listening, refreshingMode, updating;
 
@@ -56,51 +56,31 @@ namespace CanckaDownloader
             overlay = new BrowserOverlay(Submit, ChromeAddress.GetForegroundWindow);
             Text = "CANCKA-Downloader";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            Font = new Font("Segoe UI", 10);
-            BackColor = Color.FromArgb(247, 249, 246);
-            ClientSize = new Size(592, 405);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
-            var title = new Label { Text = "CANCKA-Downloader", AutoSize = true, Font = new Font("Segoe UI Semibold", 21), Location = new Point(20, 14) };
             status.Text = "YouTube bağlantısını yapıştırınca indirme başlar.";
-            status.SetBounds(24, 65, 548, 36);
-            field.SetBounds(24, 106, 416, 32);
-            var paste = new Button { Text = "Yapıştır ve indir", BackColor = Color.FromArgb(25, 91, 70), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-            paste.SetBounds(446, 102, 124, 34);
             paste.Click += delegate { ReadClipboard(true); };
             field.Pasted += delegate { if (Audio.VideoId(field.Text) != null) Submit(field.Text); };
             field.KeyDown += delegate(object s, KeyEventArgs e) {
                 if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Submit(field.Text); }
             };
             monitor.Text = "Bağlantıyı kopyalayınca da indir";
-            audioMode.SetBounds(24, 144, 82, 26);
-            videoMode.SetBounds(24, 171, 144, 26);
             audioMode.Click += delegate { Preferences.Video = false; };
             videoMode.Click += delegate { Preferences.Video = true; };
             videoMode.CheckedChanged += delegate { if (!refreshingMode) Preferences.Video = videoMode.Checked; };
             Activated += delegate { SyncMode(); };
             SyncMode();
-            monitor.SetBounds(230, 144, 340, 26);
             monitor.Checked = Object.Equals(Registry.GetValue(Prefs, "Clipboard", 0), 1);
             monitor.CheckedChanged += delegate {
                 Registry.SetValue(Prefs, "Clipboard", monitor.Checked ? 1 : 0, RegistryValueKind.DWord);
                 UpdateListener();
             };
-            history.SetBounds(24, 206, 546, 105);
             history.IntegralHeight = false;
             history.HorizontalScrollbar = true;
             history.SelectedIndexChanged += delegate { reveal.Enabled = history.SelectedItem != null; };
             history.DoubleClick += delegate { Reveal(); };
             reveal.Text = "Dosyayı göster";
             reveal.Enabled = false;
-            reveal.SetBounds(24, 322, 132, 34);
             reveal.Click += delegate { Reveal(); };
-            var folder = new Button { Text = "İndirilenler’i aç" };
-            folder.SetBounds(165, 322, 127, 34);
             folder.Click += delegate { Process.Start("explorer.exe", "\"" + Audio.Downloads() + "\""); };
-            var settings = new Button { Text = "Ayarlar" };
-            settings.SetBounds(301, 322, 86, 34);
             var settingsMenu = new ContextMenuStrip();
             var logoItem = (ToolStripMenuItem)settingsMenu.Items.Add("YouTube’da indirme logosunu göster");
             logoItem.Click += delegate {
@@ -125,10 +105,8 @@ namespace CanckaDownloader
                 autoItem.Checked = Preferences.Get("AutoUpdate", true);
                 settingsMenu.Show(settings, 0, settings.Height);
             };
-            update.SetBounds(395, 322, 175, 34);
             update.Click += delegate { CheckUpdate(true); };
-            var version = new Label { Text = "Sürüm " + Updates.VersionName, ForeColor = Color.DimGray, Left = 24, Top = 369, AutoSize = true };
-            Controls.AddRange(new Control[] { title, status, field, paste, audioMode, videoMode, monitor, history, reveal, folder, settings, update, version });
+            BuildView();
             var menu = new ContextMenuStrip();
             menu.Items.Add("Pencereyi aç", null, delegate { Restore(); });
             menu.Items.Add("Çıkış", null, delegate {
@@ -196,6 +174,7 @@ namespace CanckaDownloader
         }
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == 0x02E0 && viewReady) { ApplyMonitorDpi(ref m); return; }
             base.WndProc(ref m);
             if (m.Msg == 0x31D && listening) BeginInvoke(new Action(delegate { ReadClipboard(false); }));
         }
@@ -250,6 +229,8 @@ namespace CanckaDownloader
                         notice.Finished(false, "Ayrıntılar CANCKA indirme listesinde.");
                     }
                     pending.Remove(current.Key);
+                    emptyHistory.Visible = false;
+                    history.Visible = true;
                     history.Items.Insert(0, entry);
                     history.SelectedIndex = 0;
                 }
