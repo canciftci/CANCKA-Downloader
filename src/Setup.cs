@@ -44,7 +44,7 @@ internal static class Setup
                 Install(delegate {});
                 Process.Start(AppFile);
                 return 0;
-            } catch (Exception e) { MessageBox.Show(Language.T("Güncelleme tamamlanamadı. ", "Update failed. ") + e.Message, Language.Name); return 1; }
+            } catch (Exception e) { BrandWindow.ShowDetail(null, Language.T("Güncelleme tamamlanamadı. ", "Update failed. ") + e.Message); return 1; }
         }
         if (silent)
         {
@@ -53,46 +53,38 @@ internal static class Setup
         }
         Application.EnableVisualStyles();
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-        var form = new Form { Font = new Font(Language.BodyFont, 10), AutoScaleMode = AutoScaleMode.Dpi,
+        var form = new BrandWindow { Font = new Font(Language.BodyFont, 10), AutoScaleMode = AutoScaleMode.Dpi,
             StartPosition = FormStartPosition.CenterScreen, MaximizeBox = false, BackColor = Color.FromArgb(242,245,241),
             Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location), MinimumSize = new Size(260,230),
             Size = new Size(Math.Min(540,area.Width),Math.Min(390,area.Height)) };
         var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         var page = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        var heading = new Label { AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty,
-            Padding = new Padding(20,20,20,20), BackColor = Color.FromArgb(19,56,47),
-            ForeColor = Color.White, Font = new Font(Language.HeadingFont,16) };
-        var band = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2,
-            Margin = Padding.Empty, BackColor = heading.BackColor, Padding = new Padding(16,0,0,0) };
-        band.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        band.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        var mark = new PictureBox { Image = form.Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom,
-            Size = new Size(40,40), Margin = Padding.Empty, Anchor = AnchorStyles.Left };
-        band.Controls.Add(mark,0,0);
-        band.Controls.Add(heading,1,0);
-        var languages = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Dil / Language",
-            Width = 150, Margin = new Padding(20,16,20,2) };
-        languages.Items.AddRange(new object[] { "Türkçe (TR)", "English (EN)" });
+        var languages = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(20,18,20,4) };
+        var turkish = LanguageButton("Türkçe", "TR");
+        var english = LanguageButton("English", "EN");
+        languages.Controls.AddRange(new Control[] { turkish, english });
         var label = new Label { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(20,10,20,10) };
         var open = new Button { AutoSize = true, Anchor = AnchorStyles.Left, Padding = new Padding(12,4,12,4),
             Margin = new Padding(20,4,20,8), ForeColor = Color.White, BackColor = Color.FromArgb(29,95,73), FlatStyle = FlatStyle.Flat };
         var credit = new Label { Text = Language.Signature, AutoSize = true, Margin = new Padding(20,4,20,14) };
-        foreach (Control c in new Control[] {band, languages, label, open, credit}) {
+        foreach (Control c in new Control[] {languages, label, open, credit}) {
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             page.Controls.Add(c,0,page.RowStyles.Count-1);
         }
-        languages.SelectedIndexChanged += delegate {
-            Language.English = languages.SelectedIndex == 1;
-            heading.Text = Language.Name;
+        EventHandler select = delegate {
+            Language.English = english.Checked;
             form.Text = Language.Name + Language.T(" · Kurulum"," · Setup");
             label.Text = Language.T("Kurulum, ses ve video indirmek için gereken bileşenleri hazırlar.",
                 "Setup prepares everything you need to download audio and video.");
             open.Text = Language.T("Kur","Install");
         };
-        languages.SelectedIndex = Language.English ? 1 : 0;
+        english.CheckedChanged += select;
+        turkish.CheckedChanged += select;
+        (Language.English ? english : turkish).Checked = true;
         viewport.Controls.Add(page);
         form.Controls.Add(viewport);
+        form.AddCaption(null);
         form.Load += delegate {
             using (var graphics = form.CreateGraphics()) {
                 float scale = graphics.DpiX / 96f;
@@ -100,7 +92,6 @@ internal static class Setup
                 form.Location = new Point(area.Left+(area.Width-form.Width)/2,area.Top+(area.Height-form.Height)/2);
             }
         };
-        form.FormClosed += delegate { mark.Image.Dispose(); };
         bool busy = false, done = false;
         form.FormClosing += delegate(object sender, FormClosingEventArgs e) {
             if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true;
@@ -121,6 +112,17 @@ internal static class Setup
         };
         Application.Run(form);
         return 0;
+    }
+
+    static RadioButton LanguageButton(string text, string name)
+    {
+        var button = new RadioButton { Text = text, Name = name, Appearance = Appearance.Button,
+            TextAlign = ContentAlignment.MiddleCenter, FlatStyle = FlatStyle.Flat, AutoSize = true,
+            Padding = new Padding(10,4,10,4), Cursor = Cursors.Hand, BackColor = Color.White,
+            ForeColor = Color.FromArgb(19,56,47), Margin = new Padding(0,0,4,0) };
+        button.FlatAppearance.BorderColor = Color.FromArgb(178,201,188);
+        button.FlatAppearance.CheckedBackColor = Color.FromArgb(209,232,216);
+        return button;
     }
 
     static string Hash(string file)

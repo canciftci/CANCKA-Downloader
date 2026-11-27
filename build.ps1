@@ -9,9 +9,9 @@ $options = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codep
     '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll')
 $wpf = Join-Path (Split-Path $compiler) 'WPF'
 $uia = @("/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
-& $compiler @options @uia /resource:logo.png,logo.png "/out:$app" /r:System.Web.dll src\Language.cs src\Product.cs src\App.cs src\Audio.cs src\MainWindow.cs src\MainView.cs src\Preferences.cs src\Updates.cs src\BrowserOverlay.cs src\DownloadNotice.cs
+& $compiler @options @uia /resource:logo.png,logo.png "/out:$app" /r:System.Web.dll src\BrandWindow.cs src\Language.cs src\Product.cs src\App.cs src\Audio.cs src\MainWindow.cs src\MainView.cs src\BrandMenu.cs src\Preferences.cs src\Updates.cs src\BrowserOverlay.cs src\DownloadNotice.cs
 if ($LASTEXITCODE) { throw 'App build failed.' }
 $resources = @("/resource:$app,app.exe", "/resource:ffmpeg.json,ffmpeg.json")
-& $compiler @options "/out:$setup" @resources /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:Microsoft.CSharp.dll src\Language.cs src\Product.cs src\Setup.cs
+& $compiler @options /resource:logo.png,logo.png "/out:$setup" @resources /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:Microsoft.CSharp.dll src\BrandWindow.cs src\Language.cs src\Product.cs src\Setup.cs
 if ($LASTEXITCODE) { throw 'Installer build failed.' }
 } finally { Pop-Location }

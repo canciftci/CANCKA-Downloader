@@ -29,7 +29,7 @@ namespace CanckaDownloader
         }
     }
 
-    sealed partial class MainWindow : Form
+    sealed partial class MainWindow : BrandWindow
     {
         [DllImport("user32.dll")] static extern bool AddClipboardFormatListener(IntPtr hwnd);
         [DllImport("user32.dll")] static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
@@ -56,13 +56,14 @@ namespace CanckaDownloader
         const int MaxActive = 3;
         int activeCount, sequence;
         bool running { get { return activeCount > 0 || queue.Count > 0; } }
+        FormWindowState lastVisibleState = FormWindowState.Normal;
         bool exiting, listening, refreshingMode, updating;
 
         public MainWindow(bool startup)
         {
             overlay = new BrowserOverlay(Submit, ChromeAddress.GetForegroundWindow);
             Text = Language.Name;
-            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            Icon = Icon.ExtractAssociatedIcon(typeof(MainWindow).Assembly.Location);
             status.Text = Language.T("YouTube bağlantısını yapıştırınca indirme başlar.", "Paste a YouTube link to start downloading.");
             paste.Click += delegate { ReadClipboard(true); };
             field.Pasted += delegate { if (Audio.VideoId(field.Text) != null) Submit(field.Text); };
@@ -103,7 +104,7 @@ namespace CanckaDownloader
             reveal.Enabled = false;
             reveal.Click += delegate { Reveal(history.SelectedItem as Entry); };
             folder.Click += delegate { ShowInFolder(null); };
-            var settingsMenu = new ContextMenuStrip();
+            var settingsMenu = new BrandMenu();
             var logoItem = (ToolStripMenuItem)settingsMenu.Items.Add(Language.T("YouTube’da indirme logosunu göster", "Show download button on YouTube"));
             logoItem.Click += delegate {
                 bool enabled = !Preferences.Get("YouTubeLogo", true);
@@ -142,7 +143,11 @@ namespace CanckaDownloader
             };
             update.Click += delegate { CheckUpdate(true); };
             BuildView();
-            var menu = new ContextMenuStrip();
+            var menu = new BrandMenu();
+            var menuMark = Icon.ToBitmap();
+            var trayBrand = new ToolStripLabel("CANCKA",menuMark);
+            menu.Items.Add(trayBrand);
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Language.T("Pencereyi aç", "Open app"), null, delegate { Restore(); });
             menu.Items.Add(Language.T("Çıkış", "Exit"), null, delegate {
                 if (running) { Restore(); status.Text = Language.T("Çıkmak için sıradaki indirmelerin bitmesini bekle.", "Wait for your downloads to finish before exiting."); return; }
@@ -156,7 +161,10 @@ namespace CanckaDownloader
                 if (e.Button == MouseButtons.Left && !overlay.TryTrayDownload()) Restore();
             };
             if (startup && Preferences.Get("Tray", true)) { WindowState = FormWindowState.Minimized; ShowInTaskbar = false; }
-            Resize += delegate { if (WindowState == FormWindowState.Minimized && Preferences.Get("Tray", true)) Hide(); };
+            Resize += delegate {
+                if (WindowState != FormWindowState.Minimized) lastVisibleState = WindowState;
+                else if (Preferences.Get("Tray", true)) Hide();
+            };
             overlay.Watch(Preferences.Get("YouTubeLogo", true));
             Shown += delegate {
                 UpdateListener(); field.Focus();
@@ -171,7 +179,7 @@ namespace CanckaDownloader
                     else if (running) { e.Cancel = true; status.Text = Language.T("İndirmeler tamamlandığında kapatabilirsin.", "You can close the app when your downloads finish."); }
                 }
             };
-            FormClosed += delegate { overlay.Dispose(); notice.Dispose(); if (listening) RemoveClipboardFormatListener(Handle); updateTimer.Dispose(); tray.Dispose(); menu.Dispose(); settingsMenu.Dispose(); };
+            FormClosed += delegate { overlay.Dispose(); notice.Dispose(); if (listening) RemoveClipboardFormatListener(Handle); updateTimer.Dispose(); tray.Dispose(); menu.Dispose(); menuMark.Dispose(); settingsMenu.Dispose(); };
         }
 
         void SyncMode()
@@ -218,7 +226,7 @@ namespace CanckaDownloader
             base.WndProc(ref m);
             if (m.Msg == 0x31D && listening) BeginInvoke(new Action(delegate { ReadClipboard(false); }));
         }
-        public void Restore() { ShowInTaskbar = true; Show(); WindowState = FormWindowState.Normal; Activate(); }
+        public void Restore() { ShowInTaskbar = true; Show(); if (WindowState == FormWindowState.Minimized) WindowState = lastVisibleState; Activate(); }
         void ReadClipboard(bool explicitPaste)
         {
             try {
@@ -239,7 +247,7 @@ namespace CanckaDownloader
         void Reveal(Entry entry)
         {
             if (entry == null) return;
-            if (entry.FilePath == null) { MessageBox.Show(this, entry.Detail, Text); return; }
+            if (entry.FilePath == null) { BrandWindow.ShowDetail(this, entry.Detail); return; }
             ShowInFolder(entry.FilePath);
         }
         void ShowInFolder(string filePath)

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -103,7 +102,7 @@ namespace CanckaDownloader
 
     internal sealed class WorkspaceSurface : Panel
     {
-        public Rectangle Header, InputCard, LibraryCard, FieldFrame;
+        public Rectangle InputCard, LibraryCard, FieldFrame;
         public int Radius;
         public bool FieldFocused;
         public WorkspaceSurface() { DoubleBuffered = true; BackColor = Palette.Paper; }
@@ -112,7 +111,6 @@ namespace CanckaDownloader
             base.OnPaint(e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var brush = new SolidBrush(Palette.Pine)) g.FillRectangle(brush, Header);
             foreach (var r in new[] {InputCard, LibraryCard, FieldFrame}) {
                 if (r.Width < 4 || r.Height < 4) continue;
                 using (var p = Palette.Rounded(r, r == FieldFrame ? Radius/2 : Radius))
@@ -128,9 +126,6 @@ namespace CanckaDownloader
     {
         readonly Panel viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Palette.Paper };
         readonly WorkspaceSurface surface = new WorkspaceSurface();
-        readonly PictureBox brandMark = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, BackColor = Palette.Pine };
-        readonly Label brand = Caption("CANCKA", Palette.Pine, Color.White);
-        readonly Label product = Caption(Language.Product, Palette.Pine, Color.FromArgb(191,216,197));
         readonly Label inputTitle = Caption(Language.T("Yeni indirme", "New download"), Color.White, Palette.Ink);
         readonly Label libraryTitle = Caption(Language.T("İndirmeler", "Downloads"), Color.White, Palette.Ink);
         readonly EmptyLibrary emptyHistory = new EmptyLibrary();
@@ -153,10 +148,8 @@ namespace CanckaDownloader
         void BuildView()
         {
             AutoScaleMode = AutoScaleMode.None;
-            FormBorderStyle = FormBorderStyle.Sizable; MaximizeBox = true;
             StartPosition = FormStartPosition.Manual;
-            using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
-            using (var original = Image.FromStream(resource)) brandMark.Image = new Bitmap(original);
+            BackColor = Palette.Paper;
             field.BorderStyle = BorderStyle.None; field.BackColor = Color.White; field.ForeColor = Palette.Ink;
             field.AccessibleName = Language.T("YouTube bağlantısı", "YouTube link");
             field.HandleCreated += delegate { SendMessage(field.Handle, 0x1501, new IntPtr(1), Language.T("YouTube bağlantısını yapıştır", "Paste a YouTube link")); };
@@ -177,10 +170,11 @@ namespace CanckaDownloader
             }
             folder.ForeColor = reveal.ForeColor = update.ForeColor = Palette.Ink;
             update.Surface = Palette.Paper; update.Fill = Palette.Paper;
-            surface.Controls.AddRange(new Control[]{ brandMark,brand,product,settings,inputTitle,status,field,paste,
+            surface.Controls.AddRange(new Control[]{ inputTitle,status,field,paste,
                 audioMode,videoMode,monitor,libraryTitle,folder,reveal,history,emptyHistory,version,update });
             emptyHistory.BringToFront();
             viewport.Controls.Add(surface); Controls.Add(viewport);
+            AddCaption(settings);
             field.TabIndex=0; paste.TabIndex=1; audioMode.TabIndex=2; videoMode.TabIndex=3; monitor.TabIndex=4;
             history.TabIndex=5; reveal.TabIndex=6; folder.TabIndex=7; settings.TabIndex=8; update.TabIndex=9;
             field.TabStop = true;
@@ -188,7 +182,8 @@ namespace CanckaDownloader
             try { dpi = (int)GetDpiForWindow(Handle); } catch (EntryPointNotFoundException) { using (var g=CreateGraphics()) dpi=(int)g.DpiX; }
             SetViewDpi(Math.Max(96,dpi));
             var area = Screen.FromHandle(Handle).WorkingArea;
-            Size size = SizeFromClientSize(new Size(D(730),D(510)));
+            Size size = new Size(D(730),D(520));
+            MinimumSize = new Size(Math.Min(area.Width,D(295)), Math.Min(area.Height,D(190)));
             size = new Size(Math.Min(size.Width,area.Width),Math.Min(size.Height,area.Height));
             Bounds = new Rectangle(area.Left+(area.Width-size.Width)/2,area.Top+(area.Height-size.Height)/2,size.Width,size.Height);
             viewReady = true;
@@ -210,7 +205,6 @@ namespace CanckaDownloader
             var old = viewFonts.ToArray(); viewFonts.Clear();
             viewDpi = dpi;
             surface.Font = TypeAt(14,false);
-            brand.Font = TypeAt(25,true); product.Font = TypeAt(16,false);
             inputTitle.Font = libraryTitle.Font = TypeAt(20,true);
             field.Font = TypeAt(15,false);
             foreach (var button in new Control[]{settings,paste,folder,reveal,update,audioMode,videoMode}) button.Font = TypeAt(14,true);
@@ -245,7 +239,7 @@ namespace CanckaDownloader
                 surface.Invalidate();
             } finally { surface.ResumeLayout(false); placing = false; }
         }
-        int MinimumPageWidth() { return Math.Max(D(240),TextWidth(monitor)+D(80)); }
+        int MinimumPageWidth() { return D(240); }
         int PlaceContent(int available, int screenHeight)
         {
             int width = Math.Max(MinimumPageWidth(),available);
@@ -253,16 +247,7 @@ namespace CanckaDownloader
             int outer = compact ? D(12) : D(24), pad = compact ? D(12) : D(18), gap = D(8);
             int left=outer+pad, right=width-left, inner=right-left;
             int row=Math.Max(D(36), paste.Font.Height+D(14)), small=Math.Max(D(30), folder.Font.Height+D(9));
-            int header = compact ? D(62) : D(74), mark = compact ? D(33) : D(42);
-            surface.Header = new Rectangle(0,0,width,header);
-            brandMark.SetBounds(outer,(header-mark)/2,mark,mark);
-            int bx=brandMark.Right+D(9), bw=TextWidth(brand)+D(4);
-            brand.SetBounds(bx,0,bw,header);
-            int sw=ActionWidth(settings);
-            settings.SetBounds(width-outer-sw,(header-small)/2,sw,small);
-            product.Visible = settings.Left-brand.Right >= TextWidth(product)+D(16);
-            product.SetBounds(brand.Right+D(9),0,TextWidth(product)+D(4),header);
-            int top=header+outer, y=top+pad, titleH=inputTitle.Font.Height+D(6);
+            int top=outer, y=top+pad, titleH=inputTitle.Font.Height+D(6);
             inputTitle.SetBounds(left,y,inner,titleH); y+=titleH+D(4);
             int statusHeight=TextRenderer.MeasureText(status.Text,status.Font,new Size(Math.Max(1,inner-D(3)),Int32.MaxValue),
                 TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height+D(3);
@@ -308,6 +293,7 @@ namespace CanckaDownloader
         {
             var suggested=(NativeRect)Marshal.PtrToStructure(m.LParam,typeof(NativeRect));
             SetViewDpi((int)(m.WParam.ToInt64() & 0xffff));
+            RefreshFrame();
             var bounds=Rectangle.FromLTRB(suggested.Left,suggested.Top,suggested.Right,suggested.Bottom);
             if(WindowState==FormWindowState.Normal) {
                 var area=Screen.FromRectangle(bounds).WorkingArea;
@@ -321,7 +307,6 @@ namespace CanckaDownloader
         [StructLayout(LayoutKind.Sequential)] struct NativeRect { public int Left,Top,Right,Bottom; }
         protected override void Dispose(bool disposing)
         {
-            if (disposing && brandMark.Image != null) { brandMark.Image.Dispose(); brandMark.Image=null; }
             base.Dispose(disposing);
             if (disposing) { foreach(var f in viewFonts) f.Dispose(); viewFonts.Clear(); }
         }
