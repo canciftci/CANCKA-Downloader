@@ -15,12 +15,15 @@ namespace CanckaDownloader
             if (args.Length > 0 && !startup)
                 return 2;
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
+            Mutex removing;
+            if (Mutex.TryOpenExisting(InstallFiles.RemoveGate,out removing)) { removing.Dispose(); return 0; }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             bool first;
             using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CANCKADownloader-Show", out first))
             {
                 if (!first) { show.Set(); return 0; }
+                InstallFiles.RetireSingleFileEngine();
                 using (var window = new MainWindow(startup))
                 {
                     var handle = window.Handle;
@@ -28,8 +31,13 @@ namespace CanckaDownloader
                         try { window.BeginInvoke(new Action(window.Restore)); }
                         catch (InvalidOperationException) { }
                     }, null, -1, false);
-                    try { Application.Run(window); }
-                    finally { listener.Unregister(null); }
+                    using (var request = new EventWaitHandle(false,EventResetMode.AutoReset,InstallFiles.ExitEvent)) {
+                        var stop = ThreadPool.RegisterWaitForSingleObject(request,delegate {
+                            try { window.BeginInvoke(new Action(window.ExitIfIdle)); } catch (InvalidOperationException) { }
+                        },null,-1,false);
+                        try { Application.Run(window); }
+                        finally { stop.Unregister(null); listener.Unregister(null); }
+                    }
                 }
             }
             return 0;

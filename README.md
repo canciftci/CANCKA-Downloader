@@ -23,6 +23,10 @@ Pano takibi başlangıçta kapalıdır. Bir YouTube bağlantısını kopyaladı�
 
 ## Derleme ve sürüm
 
-Windows PowerShell’de `./build.ps1` çalıştır. Uygulama ve kurucu `dist` klasöründe oluşturulur. İndirme için [yt-dlp](https://github.com/yt-dlp/yt-dlp), YouTube desteği için [Deno](https://github.com/denoland/deno), video ve sesi birleştirmek için [FFmpeg](https://ffmpeg.org/) kullanılır.
+NSIS 3 yüklü ve makensis.exe PATH üzerinde olmalı. Başka bir konum için -MakeNsis ile derleyicinin yolunu verebilirsin. Windows PowerShell’de `./build.ps1` çalıştır. Uygulama ve kurucu `dist` klasöründe oluşturulur. İndirme için [yt-dlp](https://github.com/yt-dlp/yt-dlp), YouTube desteği için [Deno](https://github.com/denoland/deno), video ve sesi birleştirmek için [FFmpeg](https://ffmpeg.org/) kullanılır.
+
+Kaldırmak için Windows Ayarları → Yüklü uygulamalar veya Denetim Masası → Programlar ve Özellikler üzerinden CANCKA’yı seç. İndirilen şarkılar ve videolar korunur.
+
+İmzalı dağıtım için Windows SDK SignTool ve doğrulanmış yayıncı sertifikasıyla `./build.ps1 -Release -SignerThumbprint <parmak-izi>` çalıştır. Bu işlem ana uygulamayı, bakım aracını, kaldırıcıyı ve kurucuyu zaman damgasıyla imzalar.
 
 Yeni bir kararlı sürüm yayımlarken `src/Product.cs` ve `src/Updates.cs` içindeki sürüm numaralarını birlikte artır. Kurucuyu `CANCKA-Downloader-Kur.exe` adıyla `vX.Y.Z` etiketli GitHub Release’e ekle ve **Set as the latest release** seçili olarak yayımla. Web sitesindeki indirme düğmesi ve uygulamanın güncelleyicisi bu sürümü kullanır.

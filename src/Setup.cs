@@ -17,11 +17,10 @@ using Microsoft.Win32;
 
 internal static class Setup
 {
-    const string YtHash = "8C794D80C1BE71CC70108CD3E02DE6288B92C8C64E961EDDE96BA3FED4B6F8B0";
     const string DenoHash = "924397800533D3EB0ED0C889B20AD70E18B970D93ACD8135BC043F425E528266";
     const string DenoZipHash = "CBA84B26E0DF5AE7F74FC66B86A95B866872A86292EBD84FA1E959927EDD93BF";
     static readonly string Programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
-    static readonly string Root = Path.Combine(Programs, "CANCKA-Downloader");
+    static readonly string Root = InstallFiles.Root;
     static readonly string ChromeFolder = Path.Combine(Root, "Chrome");
     static readonly string AppFile = Path.Combine(Root, "CANCKA-Downloader.exe");
     static readonly string[] IconsAndScripts = { "16.png", "48.png", "128.png", "manifest.json", "worker.js" };
@@ -135,7 +134,7 @@ internal static class Setup
     {
         if (File.Exists(target) && Hash(source) == Hash(target)) return;
         // Stage on the destination volume, including when TEMP is redirected.
-        string staged = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string staged = Path.Combine(Path.GetDirectoryName(target),".cancka-" + Guid.NewGuid().ToString("N") + ".tmp");
         try {
             File.Copy(source, staged);
             if (File.Exists(target)) File.Replace(staged, target, null);
@@ -152,7 +151,7 @@ internal static class Setup
             string local = Path.Combine(Programs, previous, "local", "bin", name);
             if (File.Exists(local) && Hash(local) == expected) { Publish(local, dest); return; }
         }
-        progress(name + Language.T(" indiriliyor…", " is downloading…"));
+        progress(Language.T("CANCKA Media bileşenleri hazırlanıyor…", "Preparing CANCKA Media components…"));
         var binary = Path.Combine(temp, name);
         var asset = zipHash == null ? binary : binary + ".zip";
         using (var web = new WebClient())
@@ -175,6 +174,34 @@ internal static class Setup
         using (var source = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
         using (var bytes = File.Create(file)) source.CopyTo(bytes);
         Publish(file, target);
+    }
+
+    static void Engine(string temp, Action<string> progress)
+    {
+        const string archiveHash = "93FACD6CE5A55BB91AF44F1B205F5E50D642EDC5B11BC39CAC2BA097D750CD1D";
+        var dest = Path.Combine(Root,"motor",InstallFiles.Engine);
+        var files = InstallFiles.Manifest("engine.json");
+        bool valid = true;
+        foreach (var entry in files) {
+            var path = Path.Combine(dest,entry.Key);
+            if (!File.Exists(path) || Hash(path) != entry.Value) { valid = false; break; }
+        }
+        if (valid) return;
+        progress(Language.T("CANCKA Media indirme motoru hazırlanıyor…","Preparing the CANCKA Media download engine…"));
+        string zip = Path.Combine(temp,"engine.zip");
+        using(var web = new WebClient())
+            web.DownloadFile("https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2026.11.24.232653/yt-dlp_win.zip",zip);
+        if (Hash(zip) != archiveHash) throw new InvalidDataException(Language.T("Motor arşivi doğrulanamadı.","Engine archive verification failed."));
+        using(var archive=ZipFile.OpenRead(zip)) {
+            foreach(var entry in files) {
+                string staged=Path.Combine(temp,"engine",entry.Key), target=Path.Combine(dest,entry.Key);
+                Directory.CreateDirectory(Path.GetDirectoryName(staged));
+                archive.GetEntry(entry.Key).ExtractToFile(staged);
+                if(Hash(staged)!=entry.Value) throw new InvalidDataException(entry.Key);
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                Publish(staged,target);
+            }
+        }
     }
 
     static void Ffmpeg(string temp, Action<string> progress)
@@ -238,14 +265,20 @@ internal static class Setup
         using (var gate = new Mutex(true, @"Local\CANCKADownloader-Install", out acquired))
         {
             if (!acquired) throw new InvalidOperationException(Language.T("Kurulum zaten açık.", "Setup is already running."));
+            Mutex removing;
+            if(Mutex.TryOpenExisting(InstallFiles.RemoveGate,out removing)) {
+                removing.Dispose();
+                throw new IOException(Language.T("Kaldırma işlemi sürüyor.","Uninstall is in progress."));
+            }
             string temp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "cancka-" + Guid.NewGuid().ToString("N"))).FullName;
             try
             {
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
                 Directory.CreateDirectory(Path.Combine(Root, "motor"));
-                Runtime("yt-dlp.exe", YtHash, "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2026.11.24.232653/yt-dlp.exe", null, temp, progress);
+                Engine(temp, progress);
                 Runtime("deno.exe", DenoHash, "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip", DenoZipHash, temp, progress);
                 Ffmpeg(temp, progress);
+                Resource("remove.exe", Path.Combine(Root,InstallFiles.RemoveExe), temp);
                 Resource("app.exe", AppFile, temp);
                 RemoveOldExtension();
                 var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
@@ -255,6 +288,7 @@ internal static class Setup
                 shortcut.WorkingDirectory = Root;
                 shortcut.Description = Language.Signature;
                 shortcut.Save();
+                InstallFiles.Register();
                 foreach (var name in new[] { "CANCKA-Downloader", "CANCKA - Media Downloader", "CANCKA - Medya İndirme Aracı" }) {
                     var old = Path.Combine(desktop, name + ".lnk");
                     if (name == Language.Name || !File.Exists(old)) continue;

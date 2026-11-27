@@ -42,7 +42,7 @@ namespace CanckaDownloader
 
     internal sealed class VideoTab
     {
-        public string Id;
+        public string Id, Title;
         public Rectangle Button;
         public bool Fullscreen;
         public IntPtr Window;
@@ -198,7 +198,7 @@ namespace CanckaDownloader
         }
 
         // Called serially on a worker thread. Never read a web page's editable controls.
-        public VideoTab Read(IntPtr window)
+        public VideoTab Read(IntPtr window, bool includeTitle = false)
         {
             if (window == IntPtr.Zero || IsIconic(window)) return null;
             try {
@@ -221,6 +221,11 @@ namespace CanckaDownloader
                 var url = ((ValuePattern)pattern).Current.Value;
                 var id = Audio.VideoId(url);
                 if (id == null) return null;
+                string title = includeTitle ? document.Current.Name : null;
+                if (!String.IsNullOrWhiteSpace(title)) {
+                    foreach (var suffix in new[] { " - YouTube Music", " - YouTube" })
+                        if (title.EndsWith(suffix, StringComparison.Ordinal)) title = title.Substring(0,title.Length-suffix.Length);
+                }
                 var dpi = (int)GetDpiForWindow(window);
                 var page = document.Current.BoundingRectangle;
                 var frame = VisibleFrame(window);
@@ -245,12 +250,12 @@ namespace CanckaDownloader
                             // Leave the seek bar, transport buttons and top title strip accessible.
                             button = new Rectangle(frame.Left + side / 2,
                                 frame.Bottom - Math.Min(frame.Height / 2, side * 4), side, side);
-                            return new VideoTab { Id = id, Window = window, Button = button, Fullscreen = true };
+                            return new VideoTab { Id = id, Title = title, Window = window, Button = button, Fullscreen = true };
                         }
                     }
                 }
                 if (button.IsEmpty || !frame.Contains(button)) button = CaptionButton(window, root, frame, page, dpi);
-                return new VideoTab { Id = id, Window = window, Button = button };
+                return new VideoTab { Id = id, Title = title, Window = window, Button = button };
             }
             catch (ElementNotAvailableException) { return null; }
             catch (NotSupportedException) { return null; }
@@ -270,7 +275,7 @@ namespace CanckaDownloader
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
         readonly ChromeAddress reader = new ChromeAddress();
         readonly Timer poll = new Timer { Interval = 300 };
-        readonly Action<string> submit;
+        readonly Action<string,string> submit;
         readonly Func<IntPtr> foreground;
         readonly Bitmap logo;
         readonly ToolTip hint = new ToolTip();
@@ -302,16 +307,16 @@ namespace CanckaDownloader
 
         async void VerifyTrayClick(VideoTab target)
         {
-            var current = await Task.Run(() => reader.Read(target.Window));
+            var current = await Task.Run(() => reader.Read(target.Window,true));
             if (IsDisposed || !poll.Enabled || current == null || target.Id != current.Id || target.Window != current.Window) return;
             // A tray click stays on the same shell icon even when restoring Chrome changes its layout.
             if (trayTarget != null && (target.Id != trayTarget.Id || target.Window != trayTarget.Window)) return;
             var front = foreground();
-            if (front == target.Window || ChromeAddress.IsTaskbar(front)) submit("https://youtu.be/" + target.Id);
+            if (front == target.Window || ChromeAddress.IsTaskbar(front)) submit("https://youtu.be/" + target.Id,current.Title);
         }
-        public BrowserOverlay(Action<string> download, Func<IntPtr> foregroundWindow)
+        public BrowserOverlay(Action<string,string> download, Func<IntPtr> foregroundWindow)
             : this(download, foregroundWindow, () => Cursor.Position) { }
-        internal BrowserOverlay(Action<string> download, Func<IntPtr> foregroundWindow, Func<Point> pointerPosition)
+        internal BrowserOverlay(Action<string,string> download, Func<IntPtr> foregroundWindow, Func<Point> pointerPosition)
         {
             cursorPosition = pointerPosition;
             submit = download;
@@ -342,9 +347,9 @@ namespace CanckaDownloader
                 if (!ClientRectangle.Contains(e.Location) ||
                     !SameTarget(start, tab) || tab.Window != foreground()) return;
                 // Confirm the displayed target before the next tab click can replace it.
-                var current = reader.Read(start.Window);
+                var current = reader.Read(start.Window,true);
                 if (SameTarget(start, current) && foreground() == start.Window)
-                    submit("https://youtu.be/" + start.Id);
+                    submit("https://youtu.be/" + start.Id,current.Title);
             };
         }
         static bool SameTarget(VideoTab a, VideoTab b)

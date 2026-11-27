@@ -12,7 +12,7 @@ namespace CanckaDownloader
 {
     internal sealed class Updates
     {
-        public const string VersionName = "1.2.6";
+        public const string VersionName = "1.2.7";
         const string Repo = "canciftci/CANCKA-Downloader";
         const string Installer = "CANCKA-Downloader-Kur.exe";
         readonly string tag, hash;
@@ -46,7 +46,7 @@ namespace CanckaDownloader
         }
         public async Task<string> GetInstaller()
         {
-            string dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "CANCKA-" + Guid.NewGuid().ToString("N"))).FullName;
+            string dir = Directory.CreateDirectory(Path.Combine(InstallFiles.Root, "updates", Guid.NewGuid().ToString("N"))).FullName;
             string file = Path.Combine(dir, Installer);
             using (var client = Client())
                 await client.DownloadFileTaskAsync("https://github.com/" + Repo + "/releases/download/" + tag + "/" + Installer, file);

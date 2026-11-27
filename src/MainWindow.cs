@@ -182,6 +182,11 @@ namespace CanckaDownloader
             FormClosed += delegate { overlay.Dispose(); notice.Dispose(); if (listening) RemoveClipboardFormatListener(Handle); updateTimer.Dispose(); tray.Dispose(); menu.Dispose(); menuMark.Dispose(); settingsMenu.Dispose(); };
         }
 
+        internal void ExitIfIdle()
+        {
+            if (!running && !updating) { exiting = true; Close(); }
+        }
+
         void SyncMode()
         {
             refreshingMode = true;
@@ -266,7 +271,7 @@ namespace CanckaDownloader
                 status.Text = Language.T("Klasör gösterilemedi. ", "Could not open folder. ") + ex.Message;
             }
         }
-        void Submit(string url)
+        void Submit(string url, string title = null)
         {
             var id = Audio.VideoId(url);
             if (id == null) { status.Text = Language.T("Geçerli bir YouTube video bağlantısı yapıştır.", "Paste a valid YouTube video link."); return; }
@@ -277,6 +282,7 @@ namespace CanckaDownloader
             job.Number = ++sequence;
             queue.Enqueue(job);
             notice.Queued(job.Number, job.Id, job.Video);
+            if (!String.IsNullOrWhiteSpace(title)) notice.TitleReady(job.Number, title);
             StartWaiting();
         }
 

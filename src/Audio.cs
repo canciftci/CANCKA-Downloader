@@ -97,11 +97,12 @@ namespace CanckaDownloader
         {
             var bin = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "motor");
             var start = new ProcessStartInfo {
-                FileName = Path.Combine(bin, "yt-dlp.exe"), WorkingDirectory = bin,
+                FileName = Path.Combine(bin, InstallFiles.Engine, "yt-dlp.exe"), WorkingDirectory = bin,
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
                 Arguments = "--ignore-config --no-plugin-dirs --no-playlist --no-overwrites --fixup never " +
+                    "--cache-dir \"" + Path.Combine(bin,"cache","yt-dlp") + "\" " +
                     "--no-simulate --no-progress --encoding utf-8 --windows-filenames -N 4 " +
                     (video ? "-f \"bestvideo+bestaudio/best\" --merge-output-format mkv " : "-f bestaudio ") +
                     "--ffmpeg-location \"" + Path.Combine(bin, "ffmpeg") + "\" " +
@@ -111,6 +112,7 @@ namespace CanckaDownloader
                     "-o \"%(title).120B.%(ext)s\" --print before_dl:title --print after_move:filepath " +
                     "-- https://www.youtube.com/watch?v=" + id
             };
+            start.EnvironmentVariables["DENO_DIR"] = Path.Combine(bin,"cache","deno");
             var errors = new Queue<string>();
             using (var process = new Process { StartInfo = start })
             {
