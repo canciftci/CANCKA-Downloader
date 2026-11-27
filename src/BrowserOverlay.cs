@@ -67,29 +67,29 @@ namespace CanckaDownloader
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
         [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
-        IntPtr cachedWindow;
-        AutomationElement address;
 
         // Called serially on a worker thread. Never read a web page's editable controls.
         public VideoTab Read(IntPtr window)
         {
             if (window == IntPtr.Zero || IsIconic(window)) return null;
             try {
-                if (cachedWindow != window || address == null) {
-                    cachedWindow = window; address = null;
-                    var className = new StringBuilder(64);
-                    GetClassName(window, className, className.Capacity);
-                    if (className.ToString() != "Chrome_WidgetWin_1") return null;
-                    int pid; GetWindowThreadProcessId(window, out pid);
-                    using (var p = Process.GetProcessById(pid)) if (!p.ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase)) return null;
-                    var root = AutomationElement.FromHandle(window);
-                    var toolbar = root.FindFirst(TreeScope.Descendants, new AndCondition(
-                        new PropertyCondition(AutomationElement.ClassNameProperty, "ToolbarView"),
-                        new PropertyCondition(AutomationElement.ProcessIdProperty, pid)));
-                    if (toolbar != null) address = toolbar.FindFirst(TreeScope.Descendants,
-                        new PropertyCondition(AutomationElement.ClassNameProperty, "OmniboxViewViews"));
-                    if (address == null) return null;
-                }
+                var className = new StringBuilder(64);
+                GetClassName(window, className, className.Capacity);
+                if (className.ToString() != "Chrome_WidgetWin_1") return null;
+                int pid; GetWindowThreadProcessId(window, out pid);
+                using (var p = Process.GetProcessById(pid))
+                    if (!p.ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase)) return null;
+
+                // Chrome can replace the active toolbar while keeping the same top-level HWND.
+                var root = AutomationElement.FromHandle(window);
+                var toolbar = root.FindFirst(TreeScope.Descendants, new AndCondition(
+                    new PropertyCondition(AutomationElement.ClassNameProperty, "ToolbarView"),
+                    new PropertyCondition(AutomationElement.ProcessIdProperty, pid),
+                    new PropertyCondition(AutomationElement.IsOffscreenProperty, false)));
+                if (toolbar == null) return null;
+                var address = toolbar.FindFirst(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ClassNameProperty, "OmniboxViewViews"));
+                if (address == null) return null;
                 if (address.Current.HasKeyboardFocus || address.Current.IsOffscreen) return null;
                 var box = address.Current.BoundingRectangle;
                 if (box.IsEmpty || box.Width < 150 || box.Height < 16) return null;
@@ -100,20 +100,22 @@ namespace CanckaDownloader
                 return new VideoTab { Id = id, Window = window, Dpi = (int)GetDpiForWindow(window),
                     Address = Rectangle.FromLTRB((int)box.Left, (int)box.Top, (int)box.Right, (int)box.Bottom) };
             }
-            catch (ElementNotAvailableException) { address = null; }
-            catch (NotSupportedException) { address = null; }
-            catch (TimeoutException) { address = null; }
-            catch (InvalidOperationException) { address = null; }
-            catch (COMException) { address = null; }
-            catch (ArgumentException) { address = null; }
-            catch (UnauthorizedAccessException) { address = null; }
-            catch (System.ComponentModel.Win32Exception) { address = null; }
-            return null;
+            catch (ElementNotAvailableException) { return null; }
+            catch (NotSupportedException) { return null; }
+            catch (TimeoutException) { return null; }
+            catch (InvalidOperationException) { return null; }
+            catch (COMException) { return null; }
+            catch (ArgumentException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            catch (System.ComponentModel.Win32Exception) { return null; }
         }
     }
 
     internal sealed class BrowserOverlay : FloatingWindow
     {
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
         readonly ChromeAddress reader = new ChromeAddress();
         readonly Timer poll = new Timer { Interval = 300 };
         readonly Action<string> submit;
@@ -164,6 +166,10 @@ namespace CanckaDownloader
                 if (bounds.Size != Size) { Bounds = bounds; RoundCorners(h); }
                 else if (Location != bounds.Location) Location = bounds.Location;
                 if (!Visible) Show();
+                // Chrome can cover a still-visible badge during fast tab/window switches.
+                var under = WindowFromPoint(new Point(bounds.Left + w / 2, bounds.Top + h / 2));
+                if (GetAncestor(under, 2) == window)
+                    SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); // TOPMOST, no move/size/activation
                 if (click == current.Id) submit("https://youtu.be/" + current.Id);
             }
             finally { reading = false; }

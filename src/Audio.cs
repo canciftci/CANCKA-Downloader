@@ -67,8 +67,47 @@ namespace CanckaDownloader
 
         static string Fetch(string id, bool video)
         {
-            var bin = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "motor");
             var folder = Downloads();
+            // Hex preserves case-sensitive video IDs in Windows file and registry names.
+            var key = BitConverter.ToString(Encoding.ASCII.GetBytes(id)).Replace("-", "") + (video ? "-v" : "-a");
+            const string cache = @"HKEY_CURRENT_USER\Software\CANCKA\Downloader\Files";
+            var previous = Microsoft.Win32.Registry.GetValue(cache, key, null) as string[];
+            if (previous != null && previous.Length == 3 && previous[0] == Path.GetFileName(previous[0])) {
+                var file = new FileInfo(Path.Combine(folder, previous[0]));
+                if (file.Exists && file.Length.ToString() == previous[1] && file.LastWriteTimeUtc.Ticks.ToString() == previous[2])
+                    return file.FullName;
+            }
+
+            // Stage on the Downloads volume so moving a completed file is atomic, even on a redirected folder.
+            var stage = Directory.CreateDirectory(Path.Combine(folder, ".cancka-" + key)).FullName;
+            try {
+                var downloaded = RunDownloader(id, video, stage);
+                var file = new FileInfo(Publish(downloaded, folder, video));
+                Microsoft.Win32.Registry.SetValue(cache, key, new[] {
+                    file.Name, file.Length.ToString(), file.LastWriteTimeUtc.Ticks.ToString()
+                }, Microsoft.Win32.RegistryValueKind.MultiString);
+                return file.FullName;
+            } finally {
+                // A failed transfer may leave a resumable part file.
+                try { Directory.Delete(stage); } catch (IOException) {} catch (UnauthorizedAccessException) {}
+            }
+        }
+
+        static string Publish(string downloaded, string folder, bool video)
+        {
+            var title = Path.GetFileNameWithoutExtension(downloaded);
+            var extension = Path.GetExtension(downloaded);
+            for (int number = 1; ; number++) {
+                string suffix = (video ? " - Video" : "") + (number == 1 ? "" : " (" + number + ")") + " [canciftci.com]";
+                var dest = Path.Combine(folder, title + suffix + extension);
+                try { File.Move(downloaded, dest); return dest; }
+                catch (IOException) { if (!File.Exists(dest) && !Directory.Exists(dest)) throw; }
+            }
+        }
+
+        static string RunDownloader(string id, bool video, string folder)
+        {
+            var bin = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "motor");
             var start = new ProcessStartInfo {
                 FileName = Path.Combine(bin, "yt-dlp.exe"), WorkingDirectory = bin,
                 UseShellExecute = false, CreateNoWindow = true,
@@ -81,7 +120,7 @@ namespace CanckaDownloader
                     "--match-filter \"live_status!=is_live & live_status!=is_upcoming\" " +
                     "--js-runtimes \"deno:" + Path.Combine(bin, "deno.exe") + "\" " +
                     "-P \"" + folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar + ".\" " +
-                    "-o \"%(title).120B [%(id)s]" + (video ? " - Video" : "") + ".%(ext)s\" --print after_move:filepath " +
+                    "-o \"%(title).120B.%(ext)s\" --print after_move:filepath " +
                     "-- https://www.youtube.com/watch?v=" + id
             };
             var errors = new Queue<string>();

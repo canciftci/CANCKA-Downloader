@@ -12,7 +12,7 @@ namespace CanckaDownloader
 {
     internal sealed class Updates
     {
-        public const string VersionName = "1.2.0";
+        public const string VersionName = "1.2.1";
         const string Repo = "canciftci/CANCKA-Downloader";
         const string Installer = "CANCKA-Downloader-Kur.exe";
         readonly string tag, hash;
