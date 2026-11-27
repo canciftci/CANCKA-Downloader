@@ -7,6 +7,7 @@ using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -25,9 +26,11 @@ internal static class Setup
     static readonly string AppFile = Path.Combine(Root, "CANCKA-Downloader.exe");
     static readonly string[] IconsAndScripts = { "16.png", "48.png", "128.png", "manifest.json", "worker.js" };
 
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [STAThread]
     static int Main(string[] args)
     {
+        try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
         bool silent = args.Length == 1 && args[0] == "/quiet";
         int parent;
         bool upgrade = args.Length == 2 && args[0] == "/update" && Int32.TryParse(args[1], out parent);
@@ -36,12 +39,12 @@ internal static class Setup
             try {
                 try { using (var prior = Process.GetProcessById(Int32.Parse(args[1]))) {
                     if (String.Equals(prior.MainModule.FileName, AppFile, StringComparison.OrdinalIgnoreCase) && !prior.WaitForExit(15000))
-                        throw new IOException("Açık indirme penceresi kapanmadı.");
+                        throw new IOException(Language.T("Açık indirme penceresi kapanmadı.", "The running application did not close."));
                 } } catch (ArgumentException) { }
                 Install(delegate {});
                 Process.Start(AppFile);
                 return 0;
-            } catch (Exception e) { MessageBox.Show("Güncelleme tamamlanamadı. " + e.Message, "CANCKA-Downloader"); return 1; }
+            } catch (Exception e) { MessageBox.Show(Language.T("Güncelleme tamamlanamadı. ", "Update failed. ") + e.Message, Language.Name); return 1; }
         }
         if (silent)
         {
@@ -50,33 +53,71 @@ internal static class Setup
         }
         Application.EnableVisualStyles();
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
-        var form = new Form { Text = "CANCKA-Downloader kurulumu", Font = new Font("Segoe UI", 10),
+        var form = new Form { Font = new Font(Language.BodyFont, 10), AutoScaleMode = AutoScaleMode.Dpi,
             StartPosition = FormStartPosition.CenterScreen, MaximizeBox = false, BackColor = Color.FromArgb(242,245,241),
-            Size = new Size(Math.Min(510,area.Width),Math.Min(310,area.Height)) };
-        var page = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, ColumnCount = 1, RowCount = 3 };
+            Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location), MinimumSize = new Size(260,230),
+            Size = new Size(Math.Min(540,area.Width),Math.Min(390,area.Height)) };
+        var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        var page = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        page.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var heading = new Label { Text = "CANCKA   /   Kurulum", AutoSize = true, Dock = DockStyle.Fill,
-            Margin = Padding.Empty, Padding = new Padding(18,12,18,12), BackColor = Color.FromArgb(19,56,47),
-            ForeColor = Color.White, Font = new Font("Segoe UI Semibold",16) };
-        var label = new Label { Text = "Kurulum hazırlanıyor…", AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(18) };
-        var open = new Button { Text = "Uygulamayı aç", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Anchor = AnchorStyles.Left, Padding = new Padding(12,4,12,4), Margin = new Padding(18,4,18,16),
-            ForeColor = Color.White, BackColor = Color.FromArgb(29,95,73), FlatStyle = FlatStyle.Flat, Enabled = false };
-        page.Controls.Add(heading,0,0); page.Controls.Add(label,0,1); page.Controls.Add(open,0,2);
-        form.Controls.Add(page);
-        open.Click += delegate { Process.Start(AppFile); form.Close(); };
-        bool busy = true;
-        form.FormClosing += delegate(object sender, FormClosingEventArgs e) { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
-        form.Shown += async delegate {
+        var heading = new Label { AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty,
+            Padding = new Padding(20,20,20,20), BackColor = Color.FromArgb(19,56,47),
+            ForeColor = Color.White, Font = new Font(Language.HeadingFont,16) };
+        var band = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2,
+            Margin = Padding.Empty, BackColor = heading.BackColor, Padding = new Padding(16,0,0,0) };
+        band.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        band.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        var mark = new PictureBox { Image = form.Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom,
+            Size = new Size(40,40), Margin = Padding.Empty, Anchor = AnchorStyles.Left };
+        band.Controls.Add(mark,0,0);
+        band.Controls.Add(heading,1,0);
+        var languages = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Dil / Language",
+            Width = 150, Margin = new Padding(20,16,20,2) };
+        languages.Items.AddRange(new object[] { "Türkçe (TR)", "English (EN)" });
+        var label = new Label { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(20,10,20,10) };
+        var open = new Button { AutoSize = true, Anchor = AnchorStyles.Left, Padding = new Padding(12,4,12,4),
+            Margin = new Padding(20,4,20,8), ForeColor = Color.White, BackColor = Color.FromArgb(29,95,73), FlatStyle = FlatStyle.Flat };
+        var credit = new Label { Text = Language.Signature, AutoSize = true, Margin = new Padding(20,4,20,14) };
+        foreach (Control c in new Control[] {band, languages, label, open, credit}) {
+            page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            page.Controls.Add(c,0,page.RowStyles.Count-1);
+        }
+        languages.SelectedIndexChanged += delegate {
+            Language.English = languages.SelectedIndex == 1;
+            heading.Text = Language.Name;
+            form.Text = Language.Name + Language.T(" · Kurulum"," · Setup");
+            label.Text = Language.T("Kurulum, ses ve video indirmek için gereken bileşenleri hazırlar.",
+                "Setup prepares everything you need to download audio and video.");
+            open.Text = Language.T("Kur","Install");
+        };
+        languages.SelectedIndex = Language.English ? 1 : 0;
+        viewport.Controls.Add(page);
+        form.Controls.Add(viewport);
+        form.Load += delegate {
+            using (var graphics = form.CreateGraphics()) {
+                float scale = graphics.DpiX / 96f;
+                form.Size = new Size(Math.Min(area.Width,(int)(550*scale)),Math.Min(area.Height,(int)(295*scale)));
+                form.Location = new Point(area.Left+(area.Width-form.Width)/2,area.Top+(area.Height-form.Height)/2);
+            }
+        };
+        form.FormClosed += delegate { mark.Image.Dispose(); };
+        bool busy = false, done = false;
+        form.FormClosing += delegate(object sender, FormClosingEventArgs e) {
+            if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true;
+        };
+        open.Click += async delegate {
+            if (done) { Process.Start(AppFile); form.Close(); return; }
+            busy = true; open.Enabled = languages.Enabled = false;
+            label.Text = Language.T("Bileşenler kontrol ediliyor…", "Checking components…");
             try {
                 await Task.Run(() => Install(message => form.BeginInvoke(new Action(() => label.Text = message))));
-                label.Text = "Kurulum tamamlandı. Uygulamayı açıp Chrome’da bir YouTube videosuna git. YouTube logosunun sağında CANCKA indirme düğmesi belirir.";
-                open.Enabled = true;
-            } catch (Exception e) { label.Text = "Kurulum tamamlanamadı. " + e.Message; }
-            finally { busy = false; }
+                Language.Save(Language.English);
+                label.Text = Language.T("Kurulum tamamlandı. Chrome’da bir YouTube videosu açarak başlayabilirsin.",
+                    "Installation complete. Open a YouTube video in Chrome to get started.");
+                open.Text = Language.T("Uygulamayı aç","Open app");
+                done = true;
+            } catch (Exception e) { label.Text = Language.T("Kurulum tamamlanamadı. ", "Installation failed. ") + e.Message; }
+            finally { busy = false; open.Enabled = true; languages.Enabled = !done; }
         };
         Application.Run(form);
         return 0;
@@ -109,7 +150,7 @@ internal static class Setup
             string local = Path.Combine(Programs, previous, "local", "bin", name);
             if (File.Exists(local) && Hash(local) == expected) { Publish(local, dest); return; }
         }
-        progress(name + " indiriliyor…");
+        progress(name + Language.T(" indiriliyor…", " is downloading…"));
         var binary = Path.Combine(temp, name);
         var asset = zipHash == null ? binary : binary + ".zip";
         using (var web = new WebClient())
@@ -119,10 +160,10 @@ internal static class Setup
         }
         if (zipHash != null)
         {
-            if (Hash(asset) != zipHash) throw new InvalidDataException("Arşiv doğrulanamadı.");
+            if (Hash(asset) != zipHash) throw new InvalidDataException(Language.T("Arşiv doğrulanamadı.", "Archive verification failed."));
             using (var archive = ZipFile.OpenRead(asset)) archive.GetEntry(name).ExtractToFile(binary);
         }
-        if (Hash(binary) != expected) throw new InvalidDataException(name + " doğrulanamadı.");
+        if (Hash(binary) != expected) throw new InvalidDataException(name + Language.T(" doğrulanamadı.", " could not be verified."));
         Publish(binary, dest);
     }
 
@@ -153,16 +194,16 @@ internal static class Setup
             if (folder != dest) foreach (var name in files.Keys) Publish(Path.Combine(folder, name), Path.Combine(dest, name));
             return;
         }
-        progress("Video birleştirme bileşeni indiriliyor…");
+        progress(Language.T("Video birleştirme bileşeni indiriliyor…", "Downloading the media merging component…"));
         string zip = Path.Combine(temp, "ffmpeg.zip");
         using (var web = new WebClient()) web.DownloadFile("https://github.com/mhogomchungu/packages/releases/download/latest/ffmpeg-n9.0-win64-gpl-shared.zip", zip);
-        if (Hash(zip) != "23DA05B0380DB3BECDD519455D196F164BE5696E777125AEE91BF96367AA3223") throw new InvalidDataException("FFmpeg arşivi doğrulanamadı.");
+        if (Hash(zip) != "23DA05B0380DB3BECDD519455D196F164BE5696E777125AEE91BF96367AA3223") throw new InvalidDataException(Language.T("FFmpeg arşivi doğrulanamadı.", "FFmpeg archive verification failed."));
         using (var archive = ZipFile.OpenRead(zip))
         {
             foreach (var entry in files) {
                 var file = Path.Combine(temp, entry.Key);
                 archive.GetEntry("ffmpeg-n9.0-win64-gpl-shared/bin/" + entry.Key).ExtractToFile(file);
-                if (Hash(file) != entry.Value) throw new InvalidDataException(entry.Key + " doğrulanamadı.");
+                if (Hash(file) != entry.Value) throw new InvalidDataException(entry.Key + Language.T(" doğrulanamadı.", " could not be verified."));
                 Publish(file, Path.Combine(dest, entry.Key));
             }
         }
@@ -190,11 +231,11 @@ internal static class Setup
 
     static void Install(Action<string> progress)
     {
-        if (!Environment.Is64BitOperatingSystem) throw new PlatformNotSupportedException("64 bit Windows gerekiyor.");
+        if (!Environment.Is64BitOperatingSystem) throw new PlatformNotSupportedException(Language.T("64 bit Windows gerekiyor.", "64-bit Windows is required."));
         bool acquired;
         using (var gate = new Mutex(true, @"Local\CANCKADownloader-Install", out acquired))
         {
-            if (!acquired) throw new InvalidOperationException("Kurulum zaten açık.");
+            if (!acquired) throw new InvalidOperationException(Language.T("Kurulum zaten açık.", "Setup is already running."));
             string temp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "cancka-" + Guid.NewGuid().ToString("N"))).FullName;
             try
             {
@@ -207,10 +248,17 @@ internal static class Setup
                 RemoveOldExtension();
                 var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                 dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-                dynamic shortcut = shell.CreateShortcut(Path.Combine(desktop, "CANCKA-Downloader.lnk"));
+                dynamic shortcut = shell.CreateShortcut(Path.Combine(desktop, Language.Name + ".lnk"));
                 shortcut.TargetPath = AppFile;
                 shortcut.WorkingDirectory = Root;
+                shortcut.Description = Language.Signature;
                 shortcut.Save();
+                foreach (var name in new[] { "CANCKA-Downloader", "CANCKA - Media Downloader", "CANCKA - Medya İndirme Aracı" }) {
+                    var old = Path.Combine(desktop, name + ".lnk");
+                    if (name == Language.Name || !File.Exists(old)) continue;
+                    dynamic existing = shell.CreateShortcut(old);
+                    if (String.Equals((string)existing.TargetPath, AppFile, StringComparison.OrdinalIgnoreCase)) File.Delete(old);
+                }
             }
             finally { Directory.Delete(temp, true); }
         }

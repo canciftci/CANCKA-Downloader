@@ -84,7 +84,7 @@ namespace CanckaDownloader
 
     internal sealed class EmptyLibrary : Label
     {
-        public EmptyLibrary() { Text="Henüz indirme yok"; BackColor=Color.White; ForeColor=Palette.Muted; }
+        public EmptyLibrary() { Text=Language.T("Henüz indirme yok", "No downloads yet"); BackColor=Color.White; ForeColor=Palette.Muted; }
         protected override void OnPaint(PaintEventArgs e)
         {
             var g=e.Graphics;
@@ -130,14 +130,14 @@ namespace CanckaDownloader
         readonly WorkspaceSurface surface = new WorkspaceSurface();
         readonly PictureBox brandMark = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, BackColor = Palette.Pine };
         readonly Label brand = Caption("CANCKA", Palette.Pine, Color.White);
-        readonly Label product = Caption("Downloader", Palette.Pine, Color.FromArgb(191,216,197));
-        readonly Label inputTitle = Caption("Yeni indirme", Color.White, Palette.Ink);
-        readonly Label libraryTitle = Caption("İndirmeler", Color.White, Palette.Ink);
+        readonly Label product = Caption(Language.Product, Palette.Pine, Color.FromArgb(191,216,197));
+        readonly Label inputTitle = Caption(Language.T("Yeni indirme", "New download"), Color.White, Palette.Ink);
+        readonly Label libraryTitle = Caption(Language.T("İndirmeler", "Downloads"), Color.White, Palette.Ink);
         readonly EmptyLibrary emptyHistory = new EmptyLibrary();
-        readonly Label version = Caption("Sürüm " + Updates.VersionName, Palette.Paper, Palette.Muted);
-        readonly SurfaceButton paste = new SurfaceButton { Text = "Yapıştır ve indir", Symbol="download", Fill = Palette.Moss, Outline = Palette.Moss, ForeColor = Color.White };
-        readonly SurfaceButton folder = new SurfaceButton { Text = "Klasörü aç", Symbol="folder" };
-        readonly SurfaceButton settings = new SurfaceButton { Text = "Ayarlar", Symbol="settings", Fill = Palette.Pine, Surface = Palette.Pine, Outline = Color.FromArgb(108,140,120), ForeColor = Color.White };
+        readonly Label version = Caption(Language.T("Sürüm ", "Version ") + Updates.VersionName + "   ·   " + Language.Signature, Palette.Paper, Palette.Muted);
+        readonly SurfaceButton paste = new SurfaceButton { Text = Language.T("Yapıştır ve indir", "Paste and download"), Symbol="download", Fill = Palette.Moss, Outline = Palette.Moss, ForeColor = Color.White };
+        readonly SurfaceButton folder = new SurfaceButton { Text = Language.T("Klasörü aç", "Open folder"), Symbol="folder" };
+        readonly SurfaceButton settings = new SurfaceButton { Text = Language.T("Ayarlar", "Settings"), Symbol="settings", Fill = Palette.Pine, Surface = Palette.Pine, Outline = Color.FromArgb(108,140,120), ForeColor = Color.White };
         readonly List<Font> viewFonts = new List<Font>();
         int viewDpi;
         bool placing, viewReady;
@@ -158,13 +158,13 @@ namespace CanckaDownloader
             using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
             using (var original = Image.FromStream(resource)) brandMark.Image = new Bitmap(original);
             field.BorderStyle = BorderStyle.None; field.BackColor = Color.White; field.ForeColor = Palette.Ink;
-            field.AccessibleName = "YouTube bağlantısı";
-            field.HandleCreated += delegate { SendMessage(field.Handle, 0x1501, new IntPtr(1), "YouTube bağlantısını yapıştır"); };
+            field.AccessibleName = Language.T("YouTube bağlantısı", "YouTube link");
+            field.HandleCreated += delegate { SendMessage(field.Handle, 0x1501, new IntPtr(1), Language.T("YouTube bağlantısını yapıştır", "Paste a YouTube link")); };
             field.Enter += delegate { surface.FieldFocused = true; surface.Invalidate(surface.FieldFrame); };
             field.Leave += delegate { surface.FieldFocused = false; surface.Invalidate(surface.FieldFrame); };
             status.BackColor = Color.White; status.ForeColor = Palette.Muted; status.UseMnemonic = false;
             history.BorderStyle = BorderStyle.None; history.ForeColor = Palette.Ink; history.BackColor = Color.White;
-            history.AccessibleName = "İndirilen dosyalar";
+            history.AccessibleName = Language.T("İndirilen dosyalar", "Downloaded files");
             history.Visible = false;
             emptyHistory.TextAlign = ContentAlignment.MiddleCenter;
             monitor.BackColor = Color.White; monitor.ForeColor = Palette.Muted;
@@ -201,7 +201,7 @@ namespace CanckaDownloader
         int D(int value) { return (int)Math.Round(value * viewDpi / 96.0); }
         Font TypeAt(float size, bool bold)
         {
-            var f = new Font(bold ? "Segoe UI Semibold" : "Segoe UI", size * viewDpi/96f, FontStyle.Regular, GraphicsUnit.Pixel);
+            var f = new Font(bold ? Language.HeadingFont : Language.BodyFont, size * viewDpi/96f, FontStyle.Regular, GraphicsUnit.Pixel);
             viewFonts.Add(f); return f;
         }
         void SetViewDpi(int dpi)
@@ -267,7 +267,7 @@ namespace CanckaDownloader
             int statusHeight=TextRenderer.MeasureText(status.Text,status.Font,new Size(Math.Max(1,inner-D(3)),Int32.MaxValue),
                 TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height+D(3);
             status.SetBounds(left,y,inner,statusHeight); y+=statusHeight+D(10);
-            int hintWidth=TextRenderer.MeasureText("YouTube bağlantısını yapıştır",field.Font).Width+D(20);
+            int hintWidth=TextRenderer.MeasureText(Language.T("YouTube bağlantısını yapıştır", "Paste a YouTube link"),field.Font).Width+D(20);
             int pw=ActionWidth(paste); bool split = inner-pw-gap<hintWidth;
             int inputW = split ? inner : inner-pw-gap;
             surface.FieldFrame = new Rectangle(left,y,inputW,row);

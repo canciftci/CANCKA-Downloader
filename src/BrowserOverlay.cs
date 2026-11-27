@@ -44,6 +44,7 @@ namespace CanckaDownloader
     {
         public string Id;
         public Rectangle Button;
+        public bool Fullscreen;
         public IntPtr Window;
     }
 
@@ -221,9 +222,34 @@ namespace CanckaDownloader
                 var id = Audio.VideoId(url);
                 if (id == null) return null;
                 var dpi = (int)GetDpiForWindow(window);
-                var button = PlaceButton(document, new Uri(url).Host.Equals("music.youtube.com", StringComparison.OrdinalIgnoreCase), dpi);
+                var page = document.Current.BoundingRectangle;
                 var frame = VisibleFrame(window);
-                if (button.IsEmpty || !frame.Contains(button)) button = CaptionButton(window, root, frame, document.Current.BoundingRectangle, dpi);
+                var screen = Screen.FromHandle(window).Bounds;
+                var uri = new Uri(url);
+                bool fillsScreen = frame == screen && !page.IsEmpty && Math.Abs(page.Left - screen.Left) <= 2 &&
+                    Math.Abs(page.Top - screen.Top) <= 2 && Math.Abs(page.Right - screen.Right) <= 2 &&
+                    Math.Abs(page.Bottom - screen.Bottom) <= 2;
+                var button = PlaceButton(document, uri.Host.Equals("music.youtube.com", StringComparison.OrdinalIgnoreCase), dpi);
+                if (fillsScreen) {
+                    var player = document.FindFirst(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "movie_player"));
+                    var box = player == null ? System.Windows.Rect.Empty : player.Current.BoundingRectangle;
+                    var logo = document.FindFirst(TreeScope.Descendants, new AndCondition(
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "logo"),
+                        new PropertyCondition(AutomationElement.IsOffscreenProperty, false)));
+                    bool playerFills = !box.IsEmpty && box.Contains(page.Left + 2, page.Top + 2) &&
+                        box.Contains(page.Right - 2, page.Bottom - 2);
+                    if (playerFills || uri.AbsolutePath.StartsWith("/embed/") || (button.IsEmpty && logo == null)) {
+                        int side = Math.Min(Math.Min(frame.Width, frame.Height) / 5, (int)Math.Round(34 * dpi / 96.0));
+                        if (side >= 12) {
+                            // Leave the seek bar, transport buttons and top title strip accessible.
+                            button = new Rectangle(frame.Left + side / 2,
+                                frame.Bottom - Math.Min(frame.Height / 2, side * 4), side, side);
+                            return new VideoTab { Id = id, Window = window, Button = button, Fullscreen = true };
+                        }
+                    }
+                }
+                if (button.IsEmpty || !frame.Contains(button)) button = CaptionButton(window, root, frame, page, dpi);
                 return new VideoTab { Id = id, Window = window, Button = button };
             }
             catch (ElementNotAvailableException) { return null; }
@@ -250,7 +276,11 @@ namespace CanckaDownloader
         readonly ToolTip hint = new ToolTip();
         VideoTab tab;
         bool reading;
-        VideoTab pressed, requested, trayTarget;
+        long clickGeneration;
+        VideoTab pressed, trayTarget;
+        Point pointer;
+        readonly Stopwatch idle = new Stopwatch();
+        readonly Func<Point> cursorPosition;
         public event Action<bool> TrayActionChanged;
 
         void SetTrayTarget(VideoTab target)
@@ -280,20 +310,28 @@ namespace CanckaDownloader
             if (front == target.Window || ChromeAddress.IsTaskbar(front)) submit("https://youtu.be/" + target.Id);
         }
         public BrowserOverlay(Action<string> download, Func<IntPtr> foregroundWindow)
+            : this(download, foregroundWindow, () => Cursor.Position) { }
+        internal BrowserOverlay(Action<string> download, Func<IntPtr> foregroundWindow, Func<Point> pointerPosition)
         {
+            cursorPosition = pointerPosition;
             submit = download;
             foreground = foregroundWindow;
             using (var data = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
             using (var image = Image.FromStream(data)) logo = new Bitmap(image);
-            Text = AccessibleName = "CANCKA ile indir";
+            Text = AccessibleName = Language.T("CANCKA ile indir", "Download with CANCKA");
             hint.SetToolTip(this, Text);
             BackColor = Color.FromArgb(22, 87, 71);
             ForeColor = Color.White;
             Cursor = Cursors.Hand;
             poll.Tick += delegate { RefreshTab(); };
             MouseDown += delegate(object sender, MouseEventArgs e) {
-                pressed = e.Button == MouseButtons.Left ? tab : null;
-                if (pressed != null) Capture = true;
+                if (e.Button != MouseButtons.Left || tab == null || foreground() != tab.Window) return;
+                clickGeneration++;
+                Capture = true;
+                // The user can switch to the next song before the periodic poll catches up.
+                var current = reader.Read(tab.Window);
+                if (current != null && current.Window == foreground() && current.Button == Bounds &&
+                    current.Fullscreen == tab.Fullscreen) pressed = tab = current;
             };
             MouseCaptureChanged += delegate { if (!Capture) pressed = null; };
             MouseUp += delegate(object sender, MouseEventArgs e) {
@@ -303,33 +341,34 @@ namespace CanckaDownloader
                 Capture = false;
                 if (!ClientRectangle.Contains(e.Location) ||
                     !SameTarget(start, tab) || tab.Window != foreground()) return;
-                requested = start;
-                RefreshTab();
+                // Confirm the displayed target before the next tab click can replace it.
+                var current = reader.Read(start.Window);
+                if (SameTarget(start, current) && foreground() == start.Window)
+                    submit("https://youtu.be/" + start.Id);
             };
         }
         static bool SameTarget(VideoTab a, VideoTab b)
         {
-            return a != null && b != null && a.Id == b.Id && a.Window == b.Window && a.Button == b.Button;
+            return a != null && b != null && a.Id == b.Id && a.Window == b.Window && a.Button == b.Button && a.Fullscreen == b.Fullscreen;
         }
 
         public void Watch(bool enabled)
         {
             poll.Enabled = enabled;
-            if (!enabled) { SetTrayTarget(null); tab = pressed = requested = null; Hide(); }
+            if (!enabled) { SetTrayTarget(null); tab = pressed = null; Hide(); }
         }
         async void RefreshTab()
         {
             IntPtr window = foreground();
             if (trayTarget != null && ChromeAddress.IsTaskbar(window)) return;
             if (trayTarget != null && window != trayTarget.Window) SetTrayTarget(null);
-            if (tab != null && tab.Window != window) { tab = pressed = requested = null; if (!Capture) Hide(); }
+            if (tab != null && tab.Window != window) { tab = pressed = null; if (!Capture) Hide(); }
             if (reading) return;
             reading = true;
-            // Consume clicks only in a read that starts after the click.
-            var click = requested; requested = null;
+            long generation = clickGeneration;
             try {
                 var current = await Task.Run(() => reader.Read(window));
-                if (IsDisposed || !poll.Enabled) return;
+                if (IsDisposed || !poll.Enabled || generation != clickGeneration) return;
                 var front = foreground();
                 if (window != front && trayTarget != null && ChromeAddress.IsTaskbar(front)) return;
                 if (window != front) current = null;
@@ -337,13 +376,23 @@ namespace CanckaDownloader
                 if (current != null && current.Button.IsEmpty) current = null;
                 // Keep the original mouse target until release. Underlying links must not receive the mouse-up.
                 if (Capture && !SameTarget(tab, current)) {
-                    pressed = requested = null;
+                    pressed = null;
                     tab = current;
                     return;
                 }
-                if (current == null) { tab = pressed = requested = null; if (!Capture) Hide(); return; }
+                if (current == null) { tab = pressed = null; if (!Capture) Hide(); return; }
                 if (Capture && Bounds != current.Button) { pressed = null; tab = current; return; }
                 if (!SameTarget(tab, current)) pressed = null;
+                if (current.Fullscreen) {
+                    var now = cursorPosition();
+                    if (!SameTarget(tab, current) || now != pointer) idle.Restart();
+                    pointer = now;
+                    if (idle.ElapsedMilliseconds >= 3000 && !Capture && !(Visible && current.Button.Contains(now))) {
+                        tab = current;
+                        Hide();
+                        return;
+                    }
+                }
                 tab = current;
                 var bounds = current.Button;
                 if (Bounds != bounds) Bounds = bounds;
@@ -352,7 +401,6 @@ namespace CanckaDownloader
                 var under = WindowFromPoint(new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2));
                 if (GetAncestor(under, 2) == window)
                     SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); // TOPMOST, no move/size/activation
-                if (SameTarget(click, current)) submit("https://youtu.be/" + current.Id);
             }
             finally { reading = false; }
         }
@@ -363,7 +411,7 @@ namespace CanckaDownloader
             e.Graphics.DrawImage(logo, 3, 2, d, d);
             if (Width <= Height) return;
             using (var f = new Font("Segoe UI", Height * .45f, FontStyle.Bold, GraphicsUnit.Pixel))
-                TextRenderer.DrawText(e.Graphics, Width < Height * 3 ? "İndir" : "CANCKA İndir", f, new Rectangle(d+3, 0, Width-d-6, Height), ForeColor,
+                TextRenderer.DrawText(e.Graphics, Width < Height * 3 ? Language.T("İndir", "Get") : Language.T("CANCKA İndir", "Download"), f, new Rectangle(d+3, 0, Width-d-6, Height), ForeColor,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
         protected override void Dispose(bool disposing)

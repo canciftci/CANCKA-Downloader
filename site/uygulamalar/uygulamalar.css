@@ -44,3 +44,18 @@ nav a:hover, .notes:hover { text-decoration: underline; }
   .header nav { gap: .45em; font-size: .72rem; }
   .brand img { max-width: 33vw; }
 }
+
+.catalog { padding: clamp(48px, 8vw, 112px) 0; min-height: calc(100svh - 194px); }
+.catalog h1 { font-size: clamp(2.75rem, 8vw, 7rem); margin-bottom: clamp(32px, 6vw, 72px); }
+.product-card { max-width: 44rem; padding: clamp(15px, 3vw, 30px); border: 1px solid var(--line);
+  border-radius: 12px; display: grid; grid-template-columns: auto 1fr auto; align-items: center;
+  gap: clamp(10px, 2vw, 24px); background: var(--surface); }
+.product-card:hover, .product-card:focus-visible { border-color: var(--accent); }
+.product-card img { width: clamp(36px, 7vw, 62px); height: auto; }
+.product-card h2 { margin: 0; font: 550 clamp(1.1rem, 2.3vw, 2rem)/1.15 Bricolage, sans-serif; }
+.product-card p { color: var(--muted); margin: .45rem 0 0; line-height: 1.45; }
+.card-arrow { color: var(--accent); font-size: 1.5rem; }
+@media(max-width: 490px) {
+  .header { height: auto; min-height: 92px; padding-block: 15px; flex-wrap: wrap; gap: 10px; }
+  .header nav { flex-wrap: wrap; }
+}

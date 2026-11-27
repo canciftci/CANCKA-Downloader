@@ -12,7 +12,7 @@ namespace CanckaDownloader
 {
     internal sealed class Updates
     {
-        public const string VersionName = "1.2.4";
+        public const string VersionName = "1.2.5";
         const string Repo = "canciftci/CANCKA-Downloader";
         const string Installer = "CANCKA-Downloader-Kur.exe";
         readonly string tag, hash;
@@ -32,7 +32,7 @@ namespace CanckaDownloader
                 var data = await client.DownloadStringTaskAsync("https://api.github.com/repos/" + Repo + "/releases/latest");
                 var release = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(data);
                 string tag = (string)release["tag_name"];
-                if (!Regex.IsMatch(tag, @"\Av\d+\.\d+\.\d+\z")) throw new InvalidDataException("Sürüm numarası okunamadı.");
+                if (!Regex.IsMatch(tag, @"\Av\d+\.\d+\.\d+\z")) throw new InvalidDataException(Language.T("Sürüm numarası okunamadı.", "Could not read the version number."));
                 if (new Version(tag.Substring(1)) <= new Version(VersionName)) return null;
                 foreach (Dictionary<string,object> asset in (IEnumerable)release["assets"])
                 {
@@ -41,7 +41,7 @@ namespace CanckaDownloader
                     if (digest != null && Regex.IsMatch(digest, @"\Asha256:[0-9a-fA-F]{64}\z"))
                         return new Updates(tag, digest.Substring(7));
                 }
-                throw new InvalidDataException("Doğrulanabilir kurulum dosyası bulunamadı.");
+                throw new InvalidDataException(Language.T("Doğrulanabilir kurulum dosyası bulunamadı.", "No verifiable installer was found."));
             }
         }
         public async Task<string> GetInstaller()
@@ -53,7 +53,7 @@ namespace CanckaDownloader
             using (var sha = SHA256.Create())
             using (var stream = File.OpenRead(file))
                 if (!String.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", ""), hash, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Güncelleme dosyasının SHA-256 değeri eşleşmedi.");
+                    throw new InvalidDataException(Language.T("Güncelleme dosyasının SHA-256 değeri eşleşmedi.", "The update file failed SHA-256 verification."));
             return file;
         }
     }

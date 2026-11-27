@@ -2,135 +2,167 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Reflection;
 using System.Windows.Forms;
 
 namespace CanckaDownloader
 {
     internal sealed class DownloadNotice : FloatingWindow
     {
-        sealed class Item
+        sealed class Row : Panel
         {
-            public string Caption, Detail, FilePath;
-            public Stopwatch Elapsed;
-            public bool Hidden;
-        }
-        readonly Queue<Item> finished = new Queue<Item>();
-        readonly Button close = new Button();
-        readonly Button folder = new Button();
-        public event Action<string> ShowInFolder;
-        readonly Timer timer = new Timer { Interval = 200 };
-        readonly Stopwatch visibleFor = new Stopwatch();
-        readonly Bitmap logo;
-        Item active, result, painted;
-        Screen screen;
-        long lastSecond = -1;
-        public DownloadNotice()
-        {
-            Text = "CANCKA indirme bildirimi";
-            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
-            using (var image = Image.FromStream(stream)) logo = new Bitmap(image);
-            BackColor = Color.FromArgb(22, 44, 40);
-            Opacity = .90;
-            foreach (var button in new[] { close, folder }) {
-                button.FlatStyle = FlatStyle.Flat;
-                button.FlatAppearance.BorderSize = 0;
-                button.BackColor = BackColor;
-                button.ForeColor = Color.White;
-                button.Cursor = Cursors.Hand;
-                button.TabStop = false;
-                Controls.Add(button);
+            public readonly Label Title = new Label { AutoEllipsis = true, UseMnemonic = false };
+            public readonly Label State = new Label();
+            public readonly Button Close = new Button { Text = "×", AccessibleName = Language.T("Bildirimi kapat", "Dismiss notification") };
+            public readonly Button Folder = new Button { Text = Language.T("İndirilenler’i aç", "Open Downloads") };
+            public readonly Stopwatch Clock = new Stopwatch();
+            public readonly Stopwatch CompletedFor = new Stopwatch();
+            public string FilePath;
+            public bool Dismissed;
+            public string Caption = Language.T("Sırada", "Queued");
+            public Row()
+            {
+                foreach (var b in new[] { Close, Folder }) {
+                    b.FlatStyle = FlatStyle.Flat;
+                    b.FlatAppearance.BorderSize = 0;
+                    b.Cursor = Cursors.Hand;
+                    b.TabStop = false;
+                    b.UseMnemonic = false;
+                }
+                Folder.BackColor = Color.FromArgb(43, 75, 66);
+                State.ForeColor = Color.FromArgb(195, 238, 153);
+                Controls.AddRange(new Control[] { Title, State, Folder, Close });
             }
-            close.Text = "×";
-            close.AccessibleName = "Bildirimi kapat";
-            close.Click += delegate { Dismiss(); };
-            folder.BackColor = Color.FromArgb(43, 75, 66);
-            folder.Click += delegate {
-                var item = result ?? active;
-                if (item != null && ShowInFolder != null) ShowInFolder(item.FilePath);
-            };
-            timer.Tick += delegate { Render(); };
+            public void Arrange(int w, float scale)
+            {
+                Func<int, int> px = n => (int)Math.Round(n * scale);
+                Size = new Size(w, px(80));
+                Title.SetBounds(px(12), px(4), w-px(54), px(24));
+                Close.SetBounds(w-px(38), px(3), px(32), px(28));
+                State.SetBounds(px(12), px(40), w-px(151), px(25));
+                Folder.SetBounds(w-px(132), px(37), px(120), px(29));
+            }
         }
 
-        public void Started(bool video, string id, Stopwatch elapsed)
+        readonly SortedDictionary<int, Row> rows = new SortedDictionary<int, Row>();
+        readonly Panel list = new Panel { AutoScroll = true };
+        readonly Timer timer = new Timer { Interval = 250 };
+        readonly Label header = new Label { Text = Language.T("CANCKA  ·  İndirmeler", "CANCKA  ·  Downloads") };
+        Screen monitor;
+        public event Action<string> ShowInFolder;
+
+        public DownloadNotice()
         {
-            if (active == null && result == null) screen = Screen.FromHandle(ChromeAddress.GetForegroundWindow());
-            active = new Item { Caption = video ? "Video indiriliyor" : "Ses indiriliyor", Detail = id, Elapsed = elapsed };
-            Render();
+            Text = Language.Name;
+            Font = new Font(Language.BodyFont, 9);
+            BackColor = Color.FromArgb(22, 44, 40);
+            ForeColor = Color.White;
+            Opacity = .94;
+            Controls.AddRange(new Control[] { header, list });
+            timer.Tick += delegate {
+                var expired = new List<int>();
+                foreach (var pair in rows) {
+                    var r = pair.Value;
+                    if (r.CompletedFor.Elapsed.TotalSeconds >= 8 && !Bounds.Contains(Cursor.Position)
+                        && !r.Folder.Capture && !r.Close.Capture) expired.Add(pair.Key);
+                    else if (r.Clock.IsRunning) UpdateState(r);
+                }
+                foreach (var n in expired) Remove(n);
+                if (expired.Count > 0 || (Visible && !monitor.WorkingArea.Contains(Bounds))) Arrange();
+            };
         }
-        public void Finished(bool success, string detail, string filePath)
+
+        public void Queued(int number, string id, bool video)
         {
-            if (active == null) return;
-            active.Elapsed.Stop();
-            active.Caption = success ? "İndirme tamamlandı" : "İndirme tamamlanamadı";
-            active.Detail = detail;
-            active.FilePath = filePath;
-            active.Hidden = false;
-            finished.Enqueue(active);
-            active = null;
-            painted = null;
-            Render();
+            if (!Visible) monitor = Screen.FromHandle(ChromeAddress.GetForegroundWindow());
+            var row = new Row();
+            row.Title.Text = number + ". " + (video ? "Video" : Language.T("Ses", "Audio")) + " · " + id;
+            row.Close.Click += delegate {
+                if (row.CompletedFor.IsRunning) Remove(number);
+                else { row.Dismissed = true; row.Hide(); }
+                Arrange();
+            };
+            row.Folder.Click += delegate {
+                if (ShowInFolder != null) ShowInFolder(row.FilePath);
+            };
+            rows.Add(number, row);
+            list.Controls.Add(row);
+            UpdateState(row);
+            Arrange();
         }
-        public void Dismiss()
+        public void Started(int number)
         {
-            if (result != null) result = null;
-            else if (active != null) active.Hidden = true;
-            Render();
+            var r = rows[number];
+            r.Caption = Language.T("İndiriliyor", "Downloading");
+            r.Clock.Start();
+            UpdateState(r);
         }
-        void Render()
+        public void TitleReady(int number, string title)
         {
-            if (result != null && !Capture && !folder.Capture && !close.Capture && !Bounds.Contains(Cursor.Position) && visibleFor.Elapsed >= TimeSpan.FromSeconds(8)) result = null;
-            if (result == null && finished.Count != 0) { result = finished.Dequeue(); visibleFor.Restart(); }
-            var item = result ?? active;
-            if (item == null || item.Hidden) {
-                timer.Stop(); Hide(); painted = null; return;
+            Row r;
+            if (rows.TryGetValue(number, out r) && !r.CompletedFor.IsRunning)
+                r.Title.Text = number + ". " + title;
+        }
+        public void Finished(int number, string name, string filePath)
+        {
+            var r = rows[number];
+            r.Clock.Stop();
+            r.CompletedFor.Start();
+            r.Caption = filePath == null ? Language.T("Başarısız", "Failed") : Language.T("İndirildi", "Downloaded");
+            if (name != null) r.Title.Text = number + ". " + name;
+            r.FilePath = filePath;
+            r.Folder.Text = Language.T("Klasörde göster", "Show in folder");
+            r.Folder.Visible = filePath != null;
+            r.Dismissed = false;
+            r.Show();
+            UpdateState(r);
+            Arrange();
+        }
+        static void UpdateState(Row r)
+        {
+            r.State.Text = r.Caption + (!r.Clock.IsRunning && !r.CompletedFor.IsRunning ? "" : "   " + r.Clock.Elapsed.ToString(@"m\:ss"));
+        }
+        void Remove(int number)
+        {
+            var r = rows[number];
+            rows.Remove(number);
+            r.Dispose();
+        }
+        void Arrange()
+        {
+            // A parent's hidden state also makes Control.Visible false.
+            // Track dismissal independently so a hidden transfer can return on completion.
+            int count = 0;
+            foreach (var r in rows.Values) if (!r.Dismissed) count++;
+            if (count == 0) { Hide(); timer.Stop(); return; }
+            monitor = Screen.FromPoint(new Point(monitor.Bounds.Left + monitor.Bounds.Width/2, monitor.Bounds.Top + monitor.Bounds.Height/2));
+            var area = monitor.WorkingArea;
+            if (!Visible) Location = area.Location;
+            float scale;
+            using (var g = CreateGraphics()) scale = g.DpiX / 96f;
+            int margin = (int)(12 * scale), heading = (int)(32 * scale);
+            int w = Math.Min((int)(350 * scale), area.Width - 2 * margin);
+            int rowHeight = (int)Math.Round(80 * scale);
+            int h = Math.Min(heading + count * rowHeight, Math.Min(area.Height - 2 * margin, heading + Math.Min(5 * rowHeight, area.Height / 2)));
+            Bounds = new Rectangle(area.Right - margin - w, area.Bottom - margin - h, w, h);
+            header.SetBounds(margin, (int)(8 * scale), w - 2 * margin, heading);
+            list.SetBounds(0, heading, w, h - heading);
+            int usable = w - (count * rowHeight > list.Height ? SystemInformation.VerticalScrollBarWidth : 0);
+            list.SuspendLayout();
+            int y = list.AutoScrollPosition.Y;
+            foreach (var r in rows.Values) {
+                if (r.Dismissed) continue;
+                r.Arrange(usable, scale);
+                r.Location = new Point(0, y);
+                y += rowHeight;
             }
-            // Refresh the target work area after a display change or unplugging a monitor.
-            screen = Screen.FromPoint(new Point(screen.Bounds.Left + screen.Bounds.Width/2, screen.Bounds.Top + screen.Bounds.Height/2));
-            var area = screen.WorkingArea;
-            var scale = DeviceScale(screen);
-            int margin = Math.Min((int)(12 * scale), Math.Min(area.Width, area.Height) / 12);
-            int w = Math.Min(area.Width - 2 * margin, (int)(318 * scale));
-            int h = Math.Min(area.Height - 2 * margin, (int)(116 * scale));
-            var bounds = new Rectangle(area.Right - w - margin, area.Bottom - h - margin, w, h);
-            if (Bounds != bounds) Bounds = bounds;
-            int pad = (int)(12 * scale), size = (int)(28 * scale);
-            close.SetBounds(w - size - pad, (int)(4 * scale), size, size);
-            folder.SetBounds(pad, h - size - (int)(8 * scale), Math.Min(w - 2 * pad, (int)(152 * scale)), size);
-            folder.Visible = item == active || item.FilePath != null;
-            folder.Text = item.FilePath == null ? "İndirilenler’i aç" : "Klasörde göster";
+            list.AutoScrollMinSize = new Size(0, count * rowHeight);
+            list.ResumeLayout();
             if (!Visible) Show();
-            if (painted != item || lastSecond != (long)item.Elapsed.Elapsed.TotalSeconds) {
-                painted = item; lastSecond = (long)item.Elapsed.Elapsed.TotalSeconds; Invalidate();
-            }
             timer.Start();
-        }
-        float DeviceScale(Screen monitor)
-        {
-            // Initially place the hidden window on the target monitor before measuring it.
-            if (!Visible && Screen.FromHandle(Handle).DeviceName != monitor.DeviceName) Location = monitor.WorkingArea.Location;
-            using (var g = CreateGraphics()) return g.DpiX / 96f;
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            var item = result ?? active;
-            if (item == null) return;
-            float scale = Height/116f;
-            string elapsed = item.Elapsed.Elapsed.ToString(item.Elapsed.Elapsed.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss");
-            using (var title = new Font("Segoe UI", 14*scale, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var small = new Font("Segoe UI", 12*scale, FontStyle.Regular, GraphicsUnit.Pixel)) {
-                var flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-                int pad = (int)(14*scale);
-                e.Graphics.DrawImage(logo, pad, (int)(8*scale), (int)(19*scale), (int)(19*scale));
-                TextRenderer.DrawText(e.Graphics, "CANCKA", small, new Rectangle((int)(36*scale), (int)(6*scale), (int)(95*scale), (int)(23*scale)), Color.FromArgb(195, 238, 153), flags);
-                TextRenderer.DrawText(e.Graphics, item.Caption + "   " + elapsed, title, new Rectangle(pad, (int)(30*scale), Width-2*pad, (int)(25*scale)), Color.White, flags);
-                TextRenderer.DrawText(e.Graphics, item.Detail, small, new Rectangle(pad,(int)(55*scale),Width-2*pad,(int)(24*scale)), Color.FromArgb(216, 232, 223), flags);
-            }
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { timer.Dispose(); logo.Dispose(); }
+            if (disposing) timer.Dispose();
             base.Dispose(disposing);
         }
     }

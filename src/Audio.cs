@@ -48,45 +48,33 @@ namespace CanckaDownloader
             return id != null && Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{11}\z") ? id : null;
         }
 
-        public static string Download(string url, bool video)
+        public static string Download(string url, bool video, Action<string> titleReady = null)
         {
             var id = VideoId(url);
-            if (id == null) throw new ArgumentException("Bir YouTube video bağlantısı kullan.");
+            if (id == null) throw new ArgumentException(Language.T("Bir YouTube video bağlantısı kullan.", "Use a YouTube video link."));
             using (var gate = new Mutex(false, @"Local\CANCKADownloader-" + id + (video ? "-video" : "-audio")))
             {
                 try
                 {
-                    try { if (!gate.WaitOne(0)) throw new InvalidOperationException("Bu video zaten indiriliyor."); }
+                    try { if (!gate.WaitOne(0)) throw new InvalidOperationException(Language.T("Bu video zaten indiriliyor.", "This video is already downloading.")); }
                     catch (AbandonedMutexException) { }
-                    try { return Fetch(id, video); }
+                    try { return Fetch(id, video, titleReady); }
                     finally { gate.ReleaseMutex(); }
                 }
-                catch (IOException e) { throw new IOException("Dosya kaydedilemedi. " + e.Message, e); }
+                catch (IOException e) { throw new IOException(Language.T("Dosya kaydedilemedi. ", "Could not save the file. ") + e.Message, e); }
             }
         }
 
-        static string Fetch(string id, bool video)
+        static string Fetch(string id, bool video, Action<string> titleReady)
         {
             var folder = Downloads();
             // Hex preserves case-sensitive video IDs in Windows file and registry names.
             var key = BitConverter.ToString(Encoding.ASCII.GetBytes(id)).Replace("-", "") + (video ? "-v" : "-a");
-            const string cache = @"HKEY_CURRENT_USER\Software\CANCKA\Downloader\Files";
-            var previous = Microsoft.Win32.Registry.GetValue(cache, key, null) as string[];
-            if (previous != null && previous.Length == 3 && previous[0] == Path.GetFileName(previous[0])) {
-                var file = new FileInfo(Path.Combine(folder, previous[0]));
-                if (file.Exists && file.Length.ToString() == previous[1] && file.LastWriteTimeUtc.Ticks.ToString() == previous[2])
-                    return file.FullName;
-            }
-
             // Stage on the Downloads volume so moving a completed file is atomic, even on a redirected folder.
             var stage = Directory.CreateDirectory(Path.Combine(folder, ".cancka-" + key)).FullName;
             try {
-                var downloaded = RunDownloader(id, video, stage);
-                var file = new FileInfo(Publish(downloaded, folder, video));
-                Microsoft.Win32.Registry.SetValue(cache, key, new[] {
-                    file.Name, file.Length.ToString(), file.LastWriteTimeUtc.Ticks.ToString()
-                }, Microsoft.Win32.RegistryValueKind.MultiString);
-                return file.FullName;
+                var downloaded = RunDownloader(id, video, stage, titleReady);
+                return Publish(downloaded, folder, video);
             } finally {
                 // A failed transfer may leave a resumable part file.
                 try { Directory.Delete(stage); } catch (IOException) {} catch (UnauthorizedAccessException) {}
@@ -105,7 +93,7 @@ namespace CanckaDownloader
             }
         }
 
-        static string RunDownloader(string id, bool video, string folder)
+        static string RunDownloader(string id, bool video, string folder, Action<string> titleReady)
         {
             var bin = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "motor");
             var start = new ProcessStartInfo {
@@ -120,7 +108,7 @@ namespace CanckaDownloader
                     "--match-filter \"live_status!=is_live & live_status!=is_upcoming\" " +
                     "--js-runtimes \"deno:" + Path.Combine(bin, "deno.exe") + "\" " +
                     "-P \"" + folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar + ".\" " +
-                    "-o \"%(title).120B.%(ext)s\" --print after_move:filepath " +
+                    "-o \"%(title).120B.%(ext)s\" --print before_dl:title --print after_move:filepath " +
                     "-- https://www.youtube.com/watch?v=" + id
             };
             var errors = new Queue<string>();
@@ -133,13 +121,17 @@ namespace CanckaDownloader
                 };
                 process.Start();
                 process.BeginErrorReadLine();
-                var output = process.StandardOutput.ReadToEnd().TrimEnd('\r', '\n');
+                string line, output = null;
+                while ((line = process.StandardOutput.ReadLine()) != null) {
+                    if (output == null && titleReady != null) titleReady(line);
+                    output = line;
+                }
                 process.WaitForExit();
                 if (process.ExitCode != 0)
-                    throw new InvalidOperationException(errors.Count == 0 ? "İndirme tamamlanamadı." : String.Join("\n", errors.ToArray()));
-                if (String.IsNullOrEmpty(output) || !File.Exists(output) ||
+                    throw new InvalidOperationException(errors.Count == 0 ? Language.T("İndirme tamamlanamadı.", "Download failed.") : String.Join("\n", errors.ToArray()));
+                if (String.IsNullOrWhiteSpace(output) || !File.Exists(output) ||
                     !String.Equals(Path.GetDirectoryName(Path.GetFullPath(output)).TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("Hazır ses dosyası bulunamadı. Yayın henüz bitmemiş olabilir.");
+                    throw new InvalidOperationException(Language.T("Hazır ses dosyası bulunamadı. Yayın henüz bitmemiş olabilir.", "No downloaded file was found. The broadcast may still be live."));
                 return Path.GetFullPath(output);
             }
         }
