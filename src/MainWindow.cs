@@ -133,7 +133,12 @@ namespace CanckaDownloader
                 exiting = true; Close();
             });
             tray = new NotifyIcon { Icon = Icon, Text = Text, Visible = true, ContextMenuStrip = menu };
-            tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Restore(); };
+            overlay.TrayActionChanged += delegate(bool download) {
+                tray.Text = download ? "CANCKA · Açık videoyu indir" : Text;
+            };
+            tray.MouseClick += delegate(object s, MouseEventArgs e) {
+                if (e.Button == MouseButtons.Left && !overlay.TryTrayDownload()) Restore();
+            };
             if (startup && Preferences.Get("Tray", true)) { WindowState = FormWindowState.Minimized; ShowInTaskbar = false; }
             Resize += delegate { if (WindowState == FormWindowState.Minimized && Preferences.Get("Tray", true)) Hide(); };
             overlay.Watch(Preferences.Get("YouTubeLogo", true));

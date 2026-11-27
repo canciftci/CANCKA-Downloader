@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Reflection;
@@ -97,6 +98,8 @@ namespace CanckaDownloader
 
             int left = Math.Max((int)Math.Ceiling(mark.Right), (int)Math.Ceiling(header.Left)) + gap;
             int end = (int)Math.Floor(header.Right) - gap;
+            int limit = end;
+            var occupied = new List<Rectangle>();
             var cache = new CacheRequest();
             cache.Add(AutomationElement.BoundingRectangleProperty);
             cache.Add(AutomationElement.ControlTypeProperty);
@@ -110,13 +113,87 @@ namespace CanckaDownloader
                     // The input's editable rectangle excludes the leading icon and the rounded border.
                     int inset = type == ControlType.ComboBox || type == ControlType.Edit ? (int)Math.Ceiling(header.Height * .8) : 0;
                     if ((int)Math.Ceiling(box.Right) + gap + inset <= left) continue;
-                    end = Math.Min(end, (int)Math.Floor(box.Left) - gap - inset);
+                    int before = (int)Math.Floor(box.Left) - gap - inset;
+                    int after = (int)Math.Ceiling(box.Right) + gap + inset;
+                    int padding = type == ControlType.Button ? (int)Math.Ceiling(header.Height * .16) : 0;
+                    occupied.Add(Rectangle.FromLTRB(before - padding, top, after + padding, top + height));
+                    end = Math.Min(end, before);
                 }
             }
             int width = (int)Math.Round(128 * scale);
             if (end - left < width) width = (int)Math.Round(72 * scale);
             if (end - left < width) width = height;
-            return end - left >= width ? new Rectangle(left, top, width, height) : Rectangle.Empty;
+            if (end - left >= width) return new Rectangle(left, top, width, height);
+
+            // Search the same header from left to right, keeping the search field and other controls clear.
+            int side = Math.Min(height, Math.Max(16, (int)Math.Round(24 * scale)));
+            int y = top + (height - side) / 2;
+            occupied.Sort(delegate(Rectangle a, Rectangle b) { return a.Left.CompareTo(b.Left); });
+            foreach (var block in occupied) {
+                if (left + side <= Math.Min(block.Left, limit)) return new Rectangle(left, y, side, side);
+                left = Math.Max(left, block.Right);
+            }
+            return left + side <= limit ? new Rectangle(left, y, side, side) : Rectangle.Empty;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct WinRect { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out WinRect bounds);
+        [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam,
+            IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+
+        static bool CaptionPoint(IntPtr window, int x, int y)
+        {
+            if (x < short.MinValue || x > short.MaxValue || y < short.MinValue || y > short.MaxValue) return false;
+            IntPtr hit;
+            var point = new IntPtr(unchecked((y << 16) | (x & 0xffff)));
+            return SendMessageTimeout(window, 0x84, IntPtr.Zero, point, 2, 35, out hit) != IntPtr.Zero && hit.ToInt32() == 2;
+        }
+
+        static Rectangle VisibleFrame(IntPtr window)
+        {
+            WinRect win;
+            if (!GetWindowRect(window, out win)) return Rectangle.Empty;
+            return Rectangle.Intersect(Rectangle.FromLTRB(win.Left, win.Top, win.Right, win.Bottom), Screen.FromHandle(window).Bounds);
+        }
+
+        static Rectangle CaptionButton(IntPtr window, AutomationElement root, Rectangle frame, System.Windows.Rect page, int dpi)
+        {
+            if (page.IsEmpty || frame.IsEmpty) return Rectangle.Empty;
+            if (page.Top - frame.Top < 18) return Rectangle.Empty;
+            var strip = root.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.ClassNameProperty, "TabContainer"),
+                new PropertyCondition(AutomationElement.IsOffscreenProperty, false)));
+            if (strip == null) return Rectangle.Empty;
+            var tabs = strip.Current.BoundingRectangle;
+            if (tabs.IsEmpty || tabs.Top >= page.Top || tabs.Height <= 0) return Rectangle.Empty;
+            int side = Math.Min((int)Math.Round(22 * dpi / 96.0), (int)(tabs.Height * .65));
+            if (side < 16) return Rectangle.Empty;
+            int top = (int)Math.Round(tabs.Top + (tabs.Height - side) / 2);
+            if (top < frame.Top || top + side >= Math.Min(frame.Bottom, page.Top)) return Rectangle.Empty;
+            // Only use points Chrome itself identifies as draggable non-client caption.
+            // This excludes tabs, the new-tab button, caption buttons, omnibox and the entire document.
+            var elapsed = Stopwatch.StartNew();
+            for (int x = frame.Right - side - 4; x >= frame.Left + 4; x -= Math.Max(4, side / 3)) {
+                if (elapsed.ElapsedMilliseconds > 100) break;
+                int right = x + side - 1, bottom = top + side - 1;
+                if (CaptionPoint(window, x + side/2, top + side/2) &&
+                    CaptionPoint(window, x, top) && CaptionPoint(window, right, top) &&
+                    CaptionPoint(window, x, bottom) && CaptionPoint(window, right, bottom))
+                    return new Rectangle(x, top, side, side);
+            }
+            return Rectangle.Empty;
+        }
+
+        public static bool IsTaskbar(IntPtr window)
+        {
+            var name = new StringBuilder(80);
+            GetClassName(window, name, name.Capacity);
+            switch (name.ToString()) {
+                case "Shell_TrayWnd": case "Shell_SecondaryTrayWnd": case "NotifyIconOverflowWindow":
+                case "TopLevelWindowForOverflowXamlIsland": return true;
+                default: return false;
+            }
         }
 
         // Called serially on a worker thread. Never read a web page's editable controls.
@@ -145,7 +222,8 @@ namespace CanckaDownloader
                 if (id == null) return null;
                 var dpi = (int)GetDpiForWindow(window);
                 var button = PlaceButton(document, new Uri(url).Host.Equals("music.youtube.com", StringComparison.OrdinalIgnoreCase), dpi);
-                if (button.IsEmpty) return null;
+                var frame = VisibleFrame(window);
+                if (button.IsEmpty || !frame.Contains(button)) button = CaptionButton(window, root, frame, document.Current.BoundingRectangle, dpi);
                 return new VideoTab { Id = id, Window = window, Button = button };
             }
             catch (ElementNotAvailableException) { return null; }
@@ -172,7 +250,35 @@ namespace CanckaDownloader
         readonly ToolTip hint = new ToolTip();
         VideoTab tab;
         bool reading;
-        VideoTab pressed, requested;
+        VideoTab pressed, requested, trayTarget;
+        public event Action<bool> TrayActionChanged;
+
+        void SetTrayTarget(VideoTab target)
+        {
+            bool changed = (trayTarget == null) != (target == null);
+            trayTarget = target;
+            if (changed && TrayActionChanged != null) TrayActionChanged(target != null);
+        }
+
+        public bool TryTrayDownload()
+        {
+            var target = trayTarget;
+            if (!poll.Enabled || target == null) return false;
+            var front = foreground();
+            if (front != target.Window && !ChromeAddress.IsTaskbar(front)) return false;
+            VerifyTrayClick(target);
+            return true;
+        }
+
+        async void VerifyTrayClick(VideoTab target)
+        {
+            var current = await Task.Run(() => reader.Read(target.Window));
+            if (IsDisposed || !poll.Enabled || current == null || target.Id != current.Id || target.Window != current.Window) return;
+            // A tray click stays on the same shell icon even when restoring Chrome changes its layout.
+            if (trayTarget != null && (target.Id != trayTarget.Id || target.Window != trayTarget.Window)) return;
+            var front = foreground();
+            if (front == target.Window || ChromeAddress.IsTaskbar(front)) submit("https://youtu.be/" + target.Id);
+        }
         public BrowserOverlay(Action<string> download, Func<IntPtr> foregroundWindow)
         {
             submit = download;
@@ -209,11 +315,13 @@ namespace CanckaDownloader
         public void Watch(bool enabled)
         {
             poll.Enabled = enabled;
-            if (!enabled) { tab = pressed = requested = null; Hide(); }
+            if (!enabled) { SetTrayTarget(null); tab = pressed = requested = null; Hide(); }
         }
         async void RefreshTab()
         {
             IntPtr window = foreground();
+            if (trayTarget != null && ChromeAddress.IsTaskbar(window)) return;
+            if (trayTarget != null && window != trayTarget.Window) SetTrayTarget(null);
             if (tab != null && tab.Window != window) { tab = pressed = requested = null; if (!Capture) Hide(); }
             if (reading) return;
             reading = true;
@@ -222,7 +330,11 @@ namespace CanckaDownloader
             try {
                 var current = await Task.Run(() => reader.Read(window));
                 if (IsDisposed || !poll.Enabled) return;
-                if (window != foreground()) current = null;
+                var front = foreground();
+                if (window != front && trayTarget != null && ChromeAddress.IsTaskbar(front)) return;
+                if (window != front) current = null;
+                SetTrayTarget(current != null && current.Button.IsEmpty ? current : null);
+                if (current != null && current.Button.IsEmpty) current = null;
                 // Keep the original mouse target until release. Underlying links must not receive the mouse-up.
                 if (Capture && !SameTarget(tab, current)) {
                     pressed = requested = null;
