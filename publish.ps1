@@ -1,7 +1,8 @@
 #requires -Version 5.1
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Local')]
 param(
-    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{40}$')][string]$SignerThumbprint,
+    [Parameter(Mandatory,ParameterSetName='Local')][ValidatePattern('^[0-9a-fA-F]{40}$')][string]$SignerThumbprint,
+    [Parameter(Mandatory,ParameterSetName='Foundation')][string]$PublisherSubject,
     [string]$SignTool = 'signtool.exe',
     [string]$MakeNsis = 'makensis.exe'
 )
@@ -12,16 +13,25 @@ $api = "https://api.github.com/repos/$repo"
 $assetName = 'CANCKA-Downloader-Kur.exe'
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    $certificate = Get-Item -LiteralPath "Cert:/CurrentUser/My/$SignerThumbprint"
-    if (!$certificate.HasPrivateKey -or $certificate.NotAfter -le (Get-Date)) { throw 'A current publisher certificate is required.' }
+    if ($PSCmdlet.ParameterSetName -eq 'Local') {
+        $certificate = Get-Item -LiteralPath "Cert:/CurrentUser/My/$SignerThumbprint"
+        if (!$certificate.HasPrivateKey -or $certificate.NotAfter -le (Get-Date)) { throw 'A current publisher certificate is required.' }
+    }
     $dirty = git status --porcelain
     if ($LASTEXITCODE -or $dirty) { throw 'Commit pending changes before releasing.' }
     $commit = git rev-parse HEAD
     if ($LASTEXITCODE) { throw 'Cannot read the current commit.' }
     $remote = Invoke-RestMethod "$api/commits/main"
     if ($remote.sha -ne $commit) { throw 'The local commit must match the public main branch.' }
-    & ./build.ps1 -Release -SignerThumbprint $SignerThumbprint -SignTool $SignTool -MakeNsis $MakeNsis
+    if ($PSCmdlet.ParameterSetName -eq 'Local') {
+        & ./build.ps1 -Release -SignerThumbprint $SignerThumbprint -SignTool $SignTool -MakeNsis $MakeNsis
+    }
     $file = Get-Item -LiteralPath "dist/$assetName"
+    if ($PublisherSubject) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+        if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or $signature.SignerCertificate.Subject -cne $PublisherSubject -or $file.VersionInfo.ProductName -cne 'CANCKA-Downloader') { throw 'Installer signature or product mismatch.' }
+        $SignerThumbprint = $signature.SignerCertificate.Thumbprint
+    }
     $version = [version]$file.VersionInfo.FileVersion
     $tag = 'v' + $version.ToString(3)
     $digest = 'sha256:' + (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()
@@ -34,9 +44,13 @@ try {
     if ([version]$latest.tag_name.TrimStart('v') -ge $releaseVersion) { throw 'Increase the release version.' }
     $refs = @(Invoke-RestMethod "$api/git/matching-refs/tags/$tag" | ForEach-Object { $_ })
     if ($refs | Where-Object { $_.ref -ceq "refs/tags/$tag" -and $_.object.sha -ne $commit }) { throw 'The release tag already exists at another commit.' }
-    $credential = "protocol=https`nhost=github.com`nusername=canciftci`n`n" | git credential fill | ConvertFrom-StringData
-    if ($LASTEXITCODE -or !$credential.password) { throw 'GitHub sign-in is required.' }
-    $headers = @{Authorization = 'Bearer ' + $credential.password; Accept = 'application/vnd.github+json'}
+    $token = $env:GH_TOKEN
+    if (!$token) {
+        $credential = "protocol=https`nhost=github.com`nusername=canciftci`n`n" | git credential fill | ConvertFrom-StringData
+        if ($LASTEXITCODE -or !$credential.password) { throw 'GitHub sign-in is required.' }
+        $token = $credential.password
+    }
+    $headers = @{Authorization = 'Bearer ' + $token; Accept = 'application/vnd.github+json'}
     $page = 1
     do {
         $entries = @(Invoke-RestMethod "$api/releases?per_page=100&page=$page" -Headers $headers | ForEach-Object { $_ })

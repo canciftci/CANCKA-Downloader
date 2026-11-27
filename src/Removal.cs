@@ -114,6 +114,7 @@ internal static class Removal
                 RemoveEmpty(chrome);
                 if(Directory.Exists(Root)) {
                     File.Delete(AppFile); File.Delete(Path.Combine(Root,"native.json"));
+                    File.Delete(Path.Combine(Root,"CANCKA-LICENSE.txt"));
                     foreach(var path in Directory.GetFiles(Root,"*.TMP"))
                         if(Regex.IsMatch(Path.GetFileName(path),@"^(CANCKA-Downloader|CANCKAMedia-Kaldir)\.exe~RF[0-9a-f]+\.TMP$",RegexOptions.IgnoreCase)) File.Delete(path);
                 }

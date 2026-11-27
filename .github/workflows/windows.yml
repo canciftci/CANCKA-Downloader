@@ -1,0 +1,99 @@
+name: Windows release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: cancka-windows-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    env:
+      SIGNPATH_ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+      SIGNPATH_PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+      SIGNPATH_POLICY: ${{ vars.SIGNPATH_POLICY_SLUG }}
+      PUBLISHER: ${{ vars.SIGNPATH_PUBLISHER_SUBJECT }}
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build application and maintenance tool
+        run: ./build.ps1 -Stage Programs
+      - id: version
+        run: |
+          $v = [Reflection.AssemblyName]::GetAssemblyName((Get-Item dist/CANCKA-Downloader.exe).FullName).Version
+          "full=$v" >> $env:GITHUB_OUTPUT
+          $tag = (Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/latest").tag_name
+          $release = $env:SIGNPATH_ORG -and ([version]$v.ToString(3) -gt [version]$tag.TrimStart('v'))
+          if ($release -and (!$env:SIGNPATH_PROJECT -or !$env:SIGNPATH_POLICY -or !$env:PUBLISHER)) { throw 'Signing configuration incomplete.' }
+          "release=$($release.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Sign programs
+        if: steps.version.outputs.release == 'true'
+        uses: ./.github/actions/sign
+        with:
+          stage: programs
+          files: CANCKA-Downloader.exe CANCKAMedia-Maintenance.exe
+          version: ${{ steps.version.outputs.full }}
+          token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      - name: Build uninstaller
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'nsis.zip'
+          Invoke-WebRequest 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8') { throw 'NSIS archive hash mismatch' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/nsis"
+          ./build.ps1 -Stage Uninstaller -MakeNsis "$env:RUNNER_TEMP/nsis/nsis-3.13/makensis.exe"
+      - name: Sign uninstaller
+        if: steps.version.outputs.release == 'true'
+        uses: ./.github/actions/sign
+        with:
+          stage: uninstaller
+          files: CANCKAMedia-Kaldir.exe
+          version: ${{ steps.version.outputs.full }}
+          token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      - name: Build installer
+        run: ./build.ps1 -Stage Installer
+      - name: Sign installer
+        if: steps.version.outputs.release == 'true'
+        uses: ./.github/actions/sign
+        with:
+          stage: installer
+          files: CANCKA-Downloader-Kur.exe
+          version: ${{ steps.version.outputs.full }}
+          token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.version.outputs.release == 'true'
+        with:
+          name: signed-installer
+          path: dist/CANCKA-Downloader-Kur.exe
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: needs.build.outputs.release == 'true'
+    runs-on: windows-2022
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed-installer
+          path: dist
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHER: ${{ vars.SIGNPATH_PUBLISHER_SUBJECT }}
+        run: ./publish.ps1 -PublisherSubject $env:PUBLISHER

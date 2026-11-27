@@ -287,6 +287,7 @@ internal static class Setup
                 Runtime("deno.exe", DenoHash, "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip", DenoZipHash, temp, progress);
                 Ffmpeg(temp, progress);
                 Resource("remove.exe", Path.Combine(Root,InstallFiles.RemoveExe), temp);
+                Resource("license.txt", Path.Combine(Root,"CANCKA-LICENSE.txt"), temp);
                 Resource("app.exe", AppFile, temp);
                 RemoveOldExtension();
                 var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);

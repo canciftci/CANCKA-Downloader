@@ -1,5 +1,7 @@
 # CANCKA Downloader
 
+Copyright © Can Çiftçi. CANCKA Downloader, [GNU GPL sürüm 3](LICENSE) (SPDX: `GPL-3.0-only`) ile dağıtılır. CANCKA adı ve logosu için bir marka lisansı verilmez. Üçüncü taraf bileşenleri kendi lisanslarına tabidir. [Code signing policy](SIGNING.md)
+
 Windows için YouTube ve YouTube Music indiricisi. Şarkıları YouTube’un sunduğu ses biçiminde kaydeder. Videoyu da istiyorsan **Video + ses** seçeneğini kullanabilirsin.
 
 **[Windows için indir](https://github.com/canciftci/CANCKA-Downloader/releases/latest/download/CANCKA-Downloader-Kur.exe)** · [Sürüm notları](https://github.com/canciftci/CANCKA-Downloader/releases/latest)
@@ -27,6 +29,4 @@ NSIS 3 yüklü ve makensis.exe PATH üzerinde olmalı. Başka bir konum için -M
 
 Kaldırmak için Windows Ayarları → Yüklü uygulamalar veya Denetim Masası → Programlar ve Özellikler üzerinden CANCKA’yı seç. İndirilen şarkılar ve videolar korunur.
 
-İmzalı dağıtım için Windows SDK SignTool ve doğrulanmış yayıncı sertifikasıyla `./build.ps1 -Release -SignerThumbprint <parmak-izi>` çalıştır. Bu işlem ana uygulamayı, bakım aracını, kaldırıcıyı ve kurucuyu zaman damgasıyla imzalar.
-
-Yeni bir kararlı sürüm için `src/Product.cs` içindeki sürümü artır. Değişiklikler GitHub’daki main dalına ulaştığında `./publish.ps1 -SignerThumbprint <parmak-izi>` imzalı derlemeyi yapar ve kararlı sürümü yayımlar. Windows kurucusu, sitedeki indirme bağlantısı ve uygulamanın güncelleyicisi aynı GitHub Release’i kullanır. 1.2.6 kullananlar ilk imzalı sürüme **Güncellemeyi denetle** düğmesiyle geçebilir.
+SignPath proje kabulünden sonra yeni bir kararlı sürüm için `src/Product.cs` içindeki sürümü artırıp main dalına gönder. Windows release iş akışı derlemeyi yapar, bileşenleri imzaya sırayla gönderir ve imzalı kurucuyu GitHub Releases’te yayımlar. Yayıncının onayladığı bileşenleri her aşamada doğrular. Site ve güncelleyici aynı kararlı sürümü kullanır. 1.2.6 kullananlar ilk imzalı sürüme **Güncellemeyi denetle** düğmesiyle geçebilir.
