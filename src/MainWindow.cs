@@ -40,6 +40,8 @@ namespace CanckaDownloader
         readonly Button reveal = new Button();
         readonly Label status = new Label();
         readonly NotifyIcon tray;
+        readonly BrowserOverlay overlay;
+        readonly DownloadNotice notice = new DownloadNotice();
         sealed class Job { public string Id; public bool Video; public string Key { get { return Id + (Video ? "-v" : "-a"); } } }
         readonly Queue<Job> queue = new Queue<Job>();
         readonly HashSet<string> pending = new HashSet<string>();
@@ -51,6 +53,7 @@ namespace CanckaDownloader
 
         public MainWindow(bool startup)
         {
+            overlay = new BrowserOverlay(Submit, ChromeAddress.GetForegroundWindow);
             Text = "CANCKA-Downloader";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Font = new Font("Segoe UI", 10);
@@ -99,6 +102,12 @@ namespace CanckaDownloader
             var settings = new Button { Text = "Ayarlar" };
             settings.SetBounds(301, 322, 86, 34);
             var settingsMenu = new ContextMenuStrip();
+            var logoItem = (ToolStripMenuItem)settingsMenu.Items.Add("YouTube’da indirme logosunu göster");
+            logoItem.Click += delegate {
+                bool enabled = !Preferences.Get("YouTubeLogo", true);
+                Preferences.Set("YouTubeLogo", enabled);
+                overlay.Watch(enabled);
+            };
             var startupItem = settingsMenu.Items.Add("Windows ile başlat") as ToolStripMenuItem;
             startupItem.Click += delegate { Preferences.Startup = !Preferences.Startup; };
             var trayItem = settingsMenu.Items.Add("Sistem tepsisine küçült") as ToolStripMenuItem;
@@ -110,6 +119,7 @@ namespace CanckaDownloader
                 if (enabled) CheckUpdate(false);
             };
             settings.Click += delegate {
+                logoItem.Checked = Preferences.Get("YouTubeLogo", true);
                 startupItem.Checked = Preferences.Startup;
                 trayItem.Checked = Preferences.Get("Tray", true);
                 autoItem.Checked = Preferences.Get("AutoUpdate", true);
@@ -118,10 +128,7 @@ namespace CanckaDownloader
             update.SetBounds(395, 322, 175, 34);
             update.Click += delegate { CheckUpdate(true); };
             var version = new Label { Text = "Sürüm " + Updates.VersionName, ForeColor = Color.DimGray, Left = 24, Top = 369, AutoSize = true };
-            var chrome = new Button { Text = "Chrome’a ekle" };
-            chrome.SetBounds(395, 363, 175, 32);
-            chrome.Click += delegate { ChromeSetup.Open(this, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Chrome")); };
-            Controls.AddRange(new Control[] { title, status, field, paste, audioMode, videoMode, monitor, history, reveal, folder, settings, update, version, chrome });
+            Controls.AddRange(new Control[] { title, status, field, paste, audioMode, videoMode, monitor, history, reveal, folder, settings, update, version });
             var menu = new ContextMenuStrip();
             menu.Items.Add("Pencereyi aç", null, delegate { Restore(); });
             menu.Items.Add("Çıkış", null, delegate {
@@ -133,6 +140,7 @@ namespace CanckaDownloader
             if (startup && Preferences.Get("Tray", true)) { WindowState = FormWindowState.Minimized; ShowInTaskbar = false; }
             Resize += delegate { if (WindowState == FormWindowState.Minimized && Preferences.Get("Tray", true)) Hide(); };
             Shown += delegate {
+                overlay.Watch(Preferences.Get("YouTubeLogo", true));
                 UpdateListener(); field.Focus();
                 if (startup && Preferences.Get("Tray", true)) Hide();
                 updateTimer.Tick += delegate { if (Preferences.Get("AutoUpdate", true)) CheckUpdate(false); };
@@ -145,7 +153,7 @@ namespace CanckaDownloader
                     else if (running) { e.Cancel = true; status.Text = "İndirmeler tamamlandığında kapatabilirsin."; }
                 }
             };
-            FormClosed += delegate { if (listening) RemoveClipboardFormatListener(Handle); updateTimer.Dispose(); tray.Dispose(); menu.Dispose(); settingsMenu.Dispose(); };
+            FormClosed += delegate { overlay.Dispose(); notice.Dispose(); if (listening) RemoveClipboardFormatListener(Handle); updateTimer.Dispose(); tray.Dispose(); menu.Dispose(); settingsMenu.Dispose(); };
         }
 
         void SyncMode()
@@ -230,13 +238,16 @@ namespace CanckaDownloader
                     var current = queue.Dequeue();
                     status.Text = (current.Video ? "Video indiriliyor…  " : "Ses indiriliyor…  ") + current.Id;
                     var clock = Stopwatch.StartNew();
+                    notice.Started(current.Video, current.Id, clock);
                     var entry = new Entry();
                     try {
                         entry.FilePath = await Task.Run(() => Audio.Download("https://youtu.be/" + current.Id, current.Video));
                         status.Text = "Dosya hazır · " + clock.Elapsed.TotalSeconds.ToString("0.0") + " sn";
+                        notice.Finished(true, Path.GetFileName(entry.FilePath));
                     } catch (Exception e) {
                         entry.Detail = current.Id + " · " + e.Message;
                         status.Text = "İndirme tamamlanamadı. Ayrıntı için satıra çift tıkla.";
+                        notice.Finished(false, "Ayrıntılar CANCKA indirme listesinde.");
                     }
                     pending.Remove(current.Key);
                     history.Items.Insert(0, entry);

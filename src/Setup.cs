@@ -54,17 +54,15 @@ internal static class Setup
             MaximizeBox = false, Font = new Font("Segoe UI", 10) };
         var label = new Label { Left = 20, Top = 16, Width = 478, Height = 82, Text = "Kurulum hazırlanıyor…" };
         var open = new Button { Text = "CANCKA-Downloader’i aç", Left = 20, Top = 107, Width = 157, Height = 32, Enabled = false };
-        var extension = new Button { Text = "Chrome’a ekle", Left = 188, Top = 107, Width = 180, Height = 32, Enabled = false };
-        form.Controls.AddRange(new Control[] { label, open, extension });
+        form.Controls.AddRange(new Control[] { label, open });
         open.Click += delegate { Process.Start(AppFile); form.Close(); };
-        extension.Click += delegate { CanckaDownloader.ChromeSetup.Open(form, ChromeFolder); };
         bool busy = true;
         form.FormClosing += delegate(object sender, FormClosingEventArgs e) { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
         form.Shown += async delegate {
             try {
                 await Task.Run(() => Install(message => form.BeginInvoke(new Action(() => label.Text = message))));
-                label.Text = "Kurulum tamamlandı. YouTube sayfasından indirmek için Chrome’a ekle’yi seç.";
-                open.Enabled = extension.Enabled = true;
+                label.Text = "Kurulum tamamlandı. Uygulamayı açıp Chrome’da bir YouTube videosuna git. Adres çubuğunun sağında CANCKA İndir düğmesi belirir.";
+                open.Enabled = true;
             } catch (Exception e) { label.Text = "Kurulum tamamlanamadı. " + e.Message; }
             finally { busy = false; }
         };
@@ -158,6 +156,26 @@ internal static class Setup
         }
     }
 
+    static void RemoveOldExtension()
+    {
+        const string hosts = @"Software\Google\Chrome\NativeMessagingHosts";
+        const string name = "com.cancka.downloader";
+        var manifest = Path.Combine(Root, "native.json");
+        using (var parent = Registry.CurrentUser.OpenSubKey(hosts, true))
+        {
+            if (parent != null) {
+                bool ours;
+                using (var key = parent.OpenSubKey(name))
+                    ours = key != null && String.Equals(key.GetValue("") as string, manifest, StringComparison.OrdinalIgnoreCase);
+                if (ours) parent.DeleteSubKey(name, false);
+            }
+        }
+        if (File.Exists(manifest)) File.Delete(manifest);
+        if (!Directory.Exists(ChromeFolder) || (File.GetAttributes(ChromeFolder) & FileAttributes.ReparsePoint) != 0) return;
+        foreach (var file in IconsAndScripts) File.Delete(Path.Combine(ChromeFolder, file));
+        if (Directory.GetFileSystemEntries(ChromeFolder).Length == 0) Directory.Delete(ChromeFolder);
+    }
+
     static void Install(Action<string> progress)
     {
         if (!Environment.Is64BitOperatingSystem) throw new PlatformNotSupportedException("64 bit Windows gerekiyor.");
@@ -170,20 +188,11 @@ internal static class Setup
             {
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
                 Directory.CreateDirectory(Path.Combine(Root, "motor"));
-                Directory.CreateDirectory(ChromeFolder);
                 Runtime("yt-dlp.exe", YtHash, "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2026.11.24.232653/yt-dlp.exe", null, temp, progress);
                 Runtime("deno.exe", DenoHash, "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip", DenoZipHash, temp, progress);
                 Ffmpeg(temp, progress);
                 Resource("app.exe", AppFile, temp);
-                foreach (string name in IconsAndScripts) Resource(name, Path.Combine(ChromeFolder, name), temp);
-                string manifest = Path.Combine(Root, "native.json");
-                var config = new { name = "com.cancka.downloader", description = "CANCKA-Downloader", path = AppFile,
-                    type = "stdio", allowed_origins = new[] { "chrome-extension://jabgpmbbojbpnddjileghfhmcgjecmno/" } };
-                string staged = Path.Combine(temp, "native.json");
-                File.WriteAllText(staged, new JavaScriptSerializer().Serialize(config), new UTF8Encoding(false));
-                Publish(staged, manifest);
-                using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Google\Chrome\NativeMessagingHosts\com.cancka.downloader"))
-                    key.SetValue("", manifest, RegistryValueKind.String);
+                RemoveOldExtension();
                 var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                 dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
                 dynamic shortcut = shell.CreateShortcut(Path.Combine(desktop, "CANCKA-Downloader.lnk"));
