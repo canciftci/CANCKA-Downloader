@@ -1,39 +1,27 @@
-# CANCKA-Downloader
+# CANCKA Downloader
 
-<img src="logo.png" width="72" alt="CANCKA C logosu">
+Windows için YouTube ve YouTube Music indiricisi. Şarkıları YouTube’un sunduğu ses biçiminde kaydeder. Videoyu da istiyorsan **Video + ses** seçeneğini kullanabilirsin.
 
-YouTube ve YouTube Music bağlantılarını Windows’un **İndirilenler** klasörüne kaydeder. **Ses** modunda YouTube’un sunduğu ses akışını alır. **Video + ses** modunda erişilebilen en iyi görüntü ve ses akışlarını yeniden kodlamadan birleştirir. Uygulama son seçimi hatırlar.
+**[Windows için indir](https://github.com/canciftci/CANCKA-Downloader/releases/latest/download/CANCKA-Downloader-Kur.exe)** · [Sürüm notları](https://github.com/canciftci/CANCKA-Downloader/releases/latest)
 
-**[Windows için indir](https://github.com/canciftci/CANCKA-Downloader/releases/latest/download/CANCKA-Downloader-Kur.exe)**
+## Kullanım
 
-## Başlangıç
+Windows 10 veya 11’in 64 bit sürümünde kurucuyu aç. İlk kurulumda gerekli bileşenler internetten indirilir.
 
-1. Windows 10/11 x64 bilgisayarda **CANCKA-Downloader-Kur.exe** dosyasını aç. Kurucu gerekli bileşenleri ilk kullanım için indirir, SHA-256 ile doğrular ve masaüstü kısayolunu oluşturur. Aynı bileşenler önceki CANCKA-Media kurulumunda varsa yerel kopyaları kullanır.
-2. Masaüstünden **CANCKA-Downloader**’ı aç. İlk kurulumda **Ses** seçilidir. Kutunun içine bağlantıyı yapıştır veya **Yapıştır ve indir** düğmesine bas. Sonraki şarkıları yapıştırarak sıraya ekleyebilirsin.
-3. Görüntüyü de almak istediğinde **Video + ses** seçip bağlantıyı yapıştır. Yeni seçim, tekrar değiştirene kadar geçerlidir. İnen dosyayı bulmak için **Dosyayı göster**’e bas.
+- **Bağlantıdan indir.** YouTube bağlantısını uygulamaya yapıştır. Dosyalar Windows’un **İndirilenler** klasörüne kaydedilir. **Dosyayı göster** ile seçili dosyayı açılan klasörde bulabilirsin.
+- **Chrome’dan indir.** CANCKA açıkken bir YouTube videosuna git. Adres çubuğunun sağında beliren **CANCKA İndir** düğmesine bas. Uygulama sistem tepsisindeyken de çalışır.
+- **Biçimi seç.** İlk kurulumda **Ses** seçilidir. **Video + ses** seçersen program bu tercihi sonraki indirmelerde de kullanır.
 
-Ses kaynak uzantısıyla (örneğin Opus için WebM, AAC için M4A) kaydedilir. Ayrı görüntü ve ses akışları MKV dosyasında birleştirilir. En iyi kullanılabilir seçenek zaten sesli bir video dosyasıysa motor onu doğrudan da alabilir. Erişilen kalite videoya ve YouTube’un sunduğu akışlara bağlıdır. Ses modunda ayrı ses akışı bulunamazsa program hata gösterir.
+Ses yeniden kodlanmaz. Örneğin YouTube’un sunduğu Opus akışı WebM, AAC akışı M4A olarak kaydedilebilir. Video ve ses ayrı akışlar hâlinde geldiğinde MKV dosyasında birleştirilir.
 
-## YouTube’da tek tık
+## Ayarlar
 
-CANCKA açıkken veya sistem tepsisindeyken Chrome’da bir YouTube ya da YouTube Music videosu aç. Adres çubuğunun sağında beliren **CANCKA İndir** düğmesi, uygulamada seçili biçimle indirmeyi başlatır. Düğme, Windows erişilebilirlik arayüzüyle etkin Chrome penceresinin adres çubuğunu izler. Adres çubuğu gizlendiğinde, adresi düzenlerken veya başka bir uygulamaya geçtiğinde düğme gizlenir. **Ayarlar → YouTube’da indirme logosunu göster** seçeneğinden kapatabilirsin.
+Pano takibi başlangıçta kapalıdır. Bir YouTube bağlantısını kopyaladığında indirme başlasın istiyorsan **Bağlantıyı kopyalayınca da indir** seçeneğini aç.
 
-Yarı saydam bildirim ekranın sağ altında geçen süreyi gösterir. **×** bildirimi kapatır, indirme sürer. Dosya hazır olduğunda açık bildirim güncellenir. Bildirimi önceden kapattıysan sonuç yeniden görünür. Sonuç bildirimi sekiz saniye sonra veya **×** ile kapanır. Bildirim gövdesinin üzerindeki tıklamalar alttaki pencereye geçer.
+**Ayarlar** menüsünden Windows ile başlatmayı, sistem tepsisine küçültmeyi ve Chrome’daki indirme düğmesini yönetebilirsin. Yeni sürümleri uygulama içinden **Güncellemeyi denetle** ile kurabilirsin.
 
-Bu sürüm Windows uygulaması olarak çalışır. Önceki kurulumdaki eklenti dosyaları ve bağlantı kaydı güncellemede kaldırılır. Eski uzantı kartı bir Chrome profilinde hâlâ görünüyorsa Chrome’un Uzantılar menüsünden kaldırabilirsin.
+## Derleme ve sürüm
 
-## Tercihler ve güncelleme
+Windows PowerShell’de `./build.ps1` çalıştır. Uygulama ve kurucu `dist` klasöründe oluşturulur. İndirme için [yt-dlp](https://github.com/yt-dlp/yt-dlp), YouTube desteği için [Deno](https://github.com/denoland/deno), video ve sesi birleştirmek için [FFmpeg](https://ffmpeg.org/) kullanılır.
 
-- **Windows ile başlat** varsayılan olarak kapalıdır. **Sistem tepsisine küçült** açıktır. İkisini de **Ayarlar**’dan değiştirebilirsin. Tepsi seçeneği açıkken çarpı pencereyi gizler. Simgeye sol tıklayarak pencereyi açabilir, sağ tıklayıp **Çıkış** ile uygulamayı kapatabilirsin.
-- Panoyu izleme isteğe bağlıdır ve başlangıçta kapalıdır. **Bağlantıyı kopyalayınca da indir** işaretliyken masaüstü uygulamasının açık olması yeterlidir.
-- **Güncellemeyi denetle** yayımlanmış daha yeni bir sürüm varsa kurucu dosyasını GitHub’ın verdiği SHA-256 ile doğrular, kurar ve uygulamayı yeniden açar. **Güncellemeleri otomatik kontrol et** seçeneği açılışta ve altı saatte bir kontrol eder. Yeni sürüm varsa düğmede sürüm numarası görünür.
-
-## Geliştirme
-
-Windows PowerShell’de `./build.ps1` çalıştır. Windows .NET Framework 4.x C# derleyicisi kullanılır. Uygulama ve kurucu `dist` altında üretilir.
-
-İndirme motoru yt-dlp, YouTube JavaScript çalışma zamanı Deno, video birleştirici FFmpeg’dir. Ses modu `bestaudio`, video modu `bestvideo+bestaudio/best` kullanır. Tek indirme çağrısı yapılır. Parçalı aktarımlarda dört parçaya kadar eşzamanlı indirme kullanılabilir. Canlı yayın bitmeden dosya indirme ve oynatma listesini toplu indirme desteklenmez.
-
-Yeni sürüm için `src/Product.cs` ve `src/Updates.cs` sürümlerini birlikte artır. Motor güncelleniyorsa `src/Setup.cs` ve `ffmpeg.json` içindeki dosya özetlerini de yenile. Derlediğin `CANCKA-Downloader-Kur.exe` dosyasını aynı depoda `vX.Y.Z` etiketli bir GitHub Release’e ekleyip yayımla.
-
-Bağımlılıklar hakkında [yt-dlp](https://github.com/yt-dlp/yt-dlp), [Deno](https://github.com/denoland/deno) ve [FFmpeg](https://ffmpeg.org/) belgelerine bakabilirsin.
+Yeni bir kararlı sürüm yayımlarken `src/Product.cs` ve `src/Updates.cs` içindeki sürüm numaralarını birlikte artır. Kurucuyu `CANCKA-Downloader-Kur.exe` adıyla `vX.Y.Z` etiketli GitHub Release’e ekle ve **Set as the latest release** seçili olarak yayımla. Web sitesindeki indirme düğmesi ve uygulamanın güncelleyicisi bu sürümü kullanır.
