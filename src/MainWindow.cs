@@ -117,8 +117,8 @@ namespace CanckaDownloader
             tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Restore(); };
             if (startup && Preferences.Get("Tray", true)) { WindowState = FormWindowState.Minimized; ShowInTaskbar = false; }
             Resize += delegate { if (WindowState == FormWindowState.Minimized && Preferences.Get("Tray", true)) Hide(); };
+            overlay.Watch(Preferences.Get("YouTubeLogo", true));
             Shown += delegate {
-                overlay.Watch(Preferences.Get("YouTubeLogo", true));
                 UpdateListener(); field.Focus();
                 if (startup && Preferences.Get("Tray", true)) Hide();
                 updateTimer.Tick += delegate { if (Preferences.Get("AutoUpdate", true)) CheckUpdate(false); };

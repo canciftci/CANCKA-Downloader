@@ -73,7 +73,7 @@ internal static class Setup
         form.Shown += async delegate {
             try {
                 await Task.Run(() => Install(message => form.BeginInvoke(new Action(() => label.Text = message))));
-                label.Text = "Kurulum tamamlandı. Uygulamayı açıp Chrome’da bir YouTube videosuna git. Adres çubuğunun sağında CANCKA İndir düğmesi belirir.";
+                label.Text = "Kurulum tamamlandı. Uygulamayı açıp Chrome’da bir YouTube videosuna git. YouTube logosunun sağında CANCKA indirme düğmesi belirir.";
                 open.Enabled = true;
             } catch (Exception e) { label.Text = "Kurulum tamamlanamadı. " + e.Message; }
             finally { busy = false; }
