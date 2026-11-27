@@ -21,7 +21,7 @@ Ses yeniden kodlanmaz. Örneğin YouTube’un sunduğu Opus akışı WebM, AAC a
 
 Pano takibi başlangıçta kapalıdır. Bir YouTube bağlantısını kopyaladığında indirme başlasın istiyorsan **Bağlantıyı kopyalayınca da indir** seçeneğini aç.
 
-**Ayarlar** menüsünden Windows ile başlatmayı, sistem tepsisine küçültmeyi ve Chrome’daki indirme düğmesini yönetebilirsin. İmzalı 1.2.7 ve sonraki sürümlerde **İmzalı güncellemeleri otomatik yükle** açıkken uygulama açılışta ve çalışırken 15 dakikada bir yeni sürümü kontrol eder. İndirme sırası doluyken kurulumu erteler. Seçeneği kapattığında **Güncellemeyi denetle** ile istediğin zaman güncelleyebilirsin.
+**Ayarlar** menüsünden Windows ile başlatmayı, sistem tepsisine küçültmeyi ve Chrome’daki indirme düğmesini yönetebilirsin. 1.2.7 ve sonraki sürümlerde **İmzalı güncellemeleri otomatik yükle** açıkken uygulama açılışta ve çalışırken 15 dakikada bir yeni sürümü kontrol eder. İndirme sırası doluyken kurulumu erteler. Seçeneği kapattığında **Güncellemeyi denetle** ile istediğin zaman güncelleyebilirsin.
 
 ## Derleme ve sürüm
 
@@ -29,4 +29,4 @@ NSIS 3 yüklü ve makensis.exe PATH üzerinde olmalı. Başka bir konum için -M
 
 Kaldırmak için Windows Ayarları → Yüklü uygulamalar veya Denetim Masası → Programlar ve Özellikler üzerinden CANCKA’yı seç. İndirilen şarkılar ve videolar korunur.
 
-SignPath proje kabulünden sonra yeni bir kararlı sürüm için `src/Product.cs` içindeki sürümü artırıp main dalına gönder. Windows release iş akışı derlemeyi yapar, bileşenleri imzaya sırayla gönderir ve imzalı kurucuyu GitHub Releases’te yayımlar. Yayıncının onayladığı bileşenleri her aşamada doğrular. Site ve güncelleyici aynı kararlı sürümü kullanır. 1.2.6 kullananlar ilk imzalı sürüme **Güncellemeyi denetle** düğmesiyle geçebilir.
+SignPath proje kabulünden sonra yeni bir kararlı sürüm için `src/Product.cs` içindeki sürümü artırıp main dalına gönder. Windows release iş akışı derlemeyi yapar, bileşenleri imzaya sırayla gönderir ve imzalı kurucuyu GitHub Releases’te yayımlar. Yayıncının onayladığı bileşenleri her aşamada doğrular. Site ve güncelleyici aynı kararlı sürümü kullanır. 1.2.6 kullananlar **Güncellemeyi denetle** düğmesiyle 1.2.7’ye geçebilir. 1.2.7 kurucusu imzasızdır. İlk imzalı güncelleme daha yüksek bir sürüm numarasıyla dağıtılacaktır.

@@ -70,14 +70,17 @@ namespace CanckaDownloader
             const string script = "$ErrorActionPreference='Stop'; " +
                 "$new=Microsoft.PowerShell.Security\\Get-AuthenticodeSignature -LiteralPath $env:CANCKA_PACKAGE; " +
                 "$app=Microsoft.PowerShell.Security\\Get-AuthenticodeSignature -LiteralPath $env:CANCKA_CURRENT; " +
-                "if ($new.Status -ne 'Valid' -or $app.Status -ne 'Valid' -or !$new.TimeStamperCertificate " +
-                "-or $app.SignerCertificate.Subject -cne $new.SignerCertificate.Subject) {exit 1}; exit 0";
+                "if ($new.Status -ne 'Valid' -or !$new.TimeStamperCertificate) {exit 1}; " +
+                "if ($app.Status -eq 'Valid' -and $app.SignerCertificate.Subject -ceq $new.SignerCertificate.Subject) {exit 0}; " +
+                "if ($env:CANCKA_CURRENT_VERSION -eq '1.2.7' -and $app.Status -eq 'NotSigned' -and " +
+                "$new.SignerCertificate.GetNameInfo('SimpleName',$false) -ceq 'SignPath Foundation') {exit 0}; exit 1";
             var options = new ProcessStartInfo(shell, "-NoLogo -NoProfile -NonInteractive -Command \"" + script + "\"") {
                 UseShellExecute = false, CreateNoWindow = true
             };
             options.EnvironmentVariables["PSModulePath"] = Path.Combine(Path.GetDirectoryName(shell), "Modules");
             options.EnvironmentVariables["CANCKA_PACKAGE"] = file;
             options.EnvironmentVariables["CANCKA_CURRENT"] = Assembly.GetExecutingAssembly().Location;
+            options.EnvironmentVariables["CANCKA_CURRENT_VERSION"] = VersionName;
             using (var verifier = Process.Start(options)) {
                 if (!verifier.WaitForExit(60000)) {
                     verifier.Kill();
