@@ -52,7 +52,12 @@ namespace CanckaDownloader
                     var message = json.Deserialize<Dictionary<string,string>>(Encoding.UTF8.GetString(bytes));
                     string action;
                     message.TryGetValue("action", out action);
-                    if (action == "open")
+                    if (action == "installed")
+                    {
+                        ChromeSetup.NotifyInstalled();
+                        result = new { ok = true, version = Updates.VersionName };
+                    }
+                    else if (action == "open")
                     {
                         System.Diagnostics.Process.Start(Application.ExecutablePath);
                         result = new { ok = true, version = Updates.VersionName };

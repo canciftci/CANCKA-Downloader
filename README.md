@@ -16,9 +16,11 @@ Ses kaynak uzantısıyla (örneğin Opus için WebM, AAC için M4A) kaydedilir. 
 
 ## Chrome’da tek tık
 
-1. Chrome adres çubuğuna `chrome://extensions` yaz ve **Geliştirici modu**nu aç.
-2. **Paketlenmemiş öğe yükle**’ye bas. Klasör seçicinin adres çubuğuna `%LOCALAPPDATA%\Programs\CANCKA-Downloader\Chrome` yapıştır ve bu klasörü seç. Uygulamada **Ayarlar → Chrome eklenti klasörünü aç** ile aynı klasörü bulabilirsin.
-3. Uzantılar menüsünde **CANCKA-Downloader**’ı sabitle. YouTube videosu açıkken **C** simgesine tek tık indirmeyi başlatır. Biçimi değiştirmek için simgeye sağ tıkla ve **Ses** veya **Video + ses** seç. Ardından sol tıkla indir.
+1. Kurulumun sonunda veya uygulamanın ana penceresinde **Chrome’a ekle** düğmesine bas. Chrome’un Uzantılar sayfası açılır.
+2. Sağ üstte **Geliştirici modu**’nu aç. Küçük CANCKA penceresindeki yeşil **CANCKA’yı Chrome’a sürükle** kutusunu tutup Uzantılar sayfasının boş alanına bırak.
+3. Chrome’daki yapboz simgesine basıp **CANCKA-Downloader**’ı raptiyeyle sabitle. YouTube’da **C** simgesine tıklamak indirmeyi başlatır. Biçimi değiştirmek için simgeye sağ tıkla.
+
+Sürüklemek yerine klavyeyi kullanmak istersen küçük penceredeki **Klasör adresini kopyala** düğmesine bas. Chrome’da **Paketlenmemiş öğe yükle**’yi seç, klasör seçicisine adresi yapıştır ve onayla. Kurum tarafından yönetilen Chrome profillerinde eklenti yükleme izni gerekebilir.
 
 Simgenin üzerindeki **↓** indirme sürüyor, **✓** dosya hazır, **!** hata anlamına gelir. Dosya adı veya hata ayrıntısı için simgenin üzerine gel. Windows uygulaması kapalıyken de indirme düğmesi çalışır.
 

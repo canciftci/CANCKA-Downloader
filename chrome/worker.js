@@ -43,6 +43,7 @@ function downloadTab(tab) {
 chrome.action.onClicked.addListener(downloadTab);
 
 chrome.runtime.onInstalled.addListener(() => {
+  chrome.runtime.sendNativeMessage("com.cancka.downloader", {action: "installed"}).catch(() => {});
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({id: "audio", title: "İndirme biçimini Ses yap", contexts: ["action"]});
     chrome.contextMenus.create({id: "video", title: "İndirme biçimini Video + ses yap", contexts: ["action"]});

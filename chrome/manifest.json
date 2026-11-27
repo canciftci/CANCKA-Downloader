@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "CANCKA-Downloader",
   "description": "YouTube sesini veya videoyu yeniden kodlamadan Windows İndirilenler klasörüne kaydet.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9jZbZabFYCAzg11wWyYy/6kLGXGx6CF6+1sK76n1vWG66Sy1h/M5aTd9R3jkEwUmaXS2MLYXeWt/g5wjpNhZtC9dtGQFfbewgEufNgCaGnLrQ4945lqypEZSIO1GNiNvt2NSoYp3JVPbdBHlk+Q2YIoTUETvWQhV1xNCUhPpY1wvHZhbBCWyNdh75c29Mi92Tg6Pg9Fkqx/AHrirxp2CFbtjdWGSish/U+cNsrS8CLJezqpmtxLwkZ9lI2auzO8cx0hF6S8WIek3io1kHJoRySueGgK2sesyZCUvdovgoj7Vspq00AWfijRcwkvZe9E2ZYbIuMVFnZ8M66JqsuJtqQIDAQAB",
   "permissions": ["activeTab", "nativeMessaging", "contextMenus"],
   "background": { "service_worker": "worker.js" },

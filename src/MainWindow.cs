@@ -109,9 +109,6 @@ namespace CanckaDownloader
                 Preferences.Set("AutoUpdate", enabled);
                 if (enabled) CheckUpdate(false);
             };
-            settingsMenu.Items.Add("Chrome eklenti klasörünü aç", null, delegate {
-                Process.Start("explorer.exe", "\"" + Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Chrome") + "\"");
-            });
             settings.Click += delegate {
                 startupItem.Checked = Preferences.Startup;
                 trayItem.Checked = Preferences.Get("Tray", true);
@@ -121,7 +118,10 @@ namespace CanckaDownloader
             update.SetBounds(395, 322, 175, 34);
             update.Click += delegate { CheckUpdate(true); };
             var version = new Label { Text = "Sürüm " + Updates.VersionName, ForeColor = Color.DimGray, Left = 24, Top = 369, AutoSize = true };
-            Controls.AddRange(new Control[] { title, status, field, paste, audioMode, videoMode, monitor, history, reveal, folder, settings, update, version });
+            var chrome = new Button { Text = "Chrome’a ekle" };
+            chrome.SetBounds(395, 363, 175, 32);
+            chrome.Click += delegate { ChromeSetup.Open(this, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Chrome")); };
+            Controls.AddRange(new Control[] { title, status, field, paste, audioMode, videoMode, monitor, history, reveal, folder, settings, update, version, chrome });
             var menu = new ContextMenuStrip();
             menu.Items.Add("Pencereyi aç", null, delegate { Restore(); });
             menu.Items.Add("Çıkış", null, delegate {

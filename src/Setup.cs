@@ -54,16 +54,16 @@ internal static class Setup
             MaximizeBox = false, Font = new Font("Segoe UI", 10) };
         var label = new Label { Left = 20, Top = 16, Width = 478, Height = 82, Text = "Kurulum hazırlanıyor…" };
         var open = new Button { Text = "CANCKA-Downloader’i aç", Left = 20, Top = 107, Width = 157, Height = 32, Enabled = false };
-        var extension = new Button { Text = "Eklenti klasörünü aç", Left = 188, Top = 107, Width = 180, Height = 32, Enabled = false };
+        var extension = new Button { Text = "Chrome’a ekle", Left = 188, Top = 107, Width = 180, Height = 32, Enabled = false };
         form.Controls.AddRange(new Control[] { label, open, extension });
         open.Click += delegate { Process.Start(AppFile); form.Close(); };
-        extension.Click += delegate { Process.Start("explorer.exe", "\"" + ChromeFolder + "\""); };
+        extension.Click += delegate { CanckaDownloader.ChromeSetup.Open(form, ChromeFolder); };
         bool busy = true;
         form.FormClosing += delegate(object sender, FormClosingEventArgs e) { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
         form.Shown += async delegate {
             try {
                 await Task.Run(() => Install(message => form.BeginInvoke(new Action(() => label.Text = message))));
-                label.Text = "Kurulum tamamlandı. Chrome düğmesi için chrome://extensions sayfasında Geliştirici modu → Paketlenmemiş öğe yükle adımlarıyla aşağıdaki eklenti klasörünü seç.";
+                label.Text = "Kurulum tamamlandı. YouTube sayfasından indirmek için Chrome’a ekle’yi seç.";
                 open.Enabled = extension.Enabled = true;
             } catch (Exception e) { label.Text = "Kurulum tamamlanamadı. " + e.Message; }
             finally { busy = false; }
