@@ -59,11 +59,19 @@ internal static class Setup
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         }
         Application.EnableVisualStyles();
-        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        using (var window = CreateSetupWindow(Screen.FromPoint(Cursor.Position).WorkingArea))
+            Application.Run(window);
+        return 0;
+    }
+
+    static Form CreateSetupWindow(Rectangle area)
+    {
         var form = new BrandWindow { Font = new Font(Language.BodyFont, 10), AutoScaleMode = AutoScaleMode.Dpi,
-            StartPosition = FormStartPosition.CenterScreen, MaximizeBox = false, BackColor = Color.FromArgb(242,245,241),
-            Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location), MinimumSize = new Size(260,230),
-            Size = new Size(Math.Min(540,area.Width),Math.Min(390,area.Height)) };
+            AutoScaleDimensions = new SizeF(96,96), StartPosition = FormStartPosition.Manual,
+            MaximizeBox = false, BackColor = Color.FromArgb(242,245,241),
+            Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location) };
+        // Create the window on its target monitor before measuring the local DPI.
+        form.Bounds = new Rectangle(area.Location, new Size(Math.Min(680,area.Width),Math.Min(400,area.Height)));
         var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         var page = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -72,10 +80,20 @@ internal static class Setup
         var english = LanguageButton("English", "EN");
         languages.Controls.AddRange(new Control[] { turkish, english });
         var label = new Label { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(20,10,20,10) };
-        var open = new Button { AutoSize = true, Anchor = AnchorStyles.Left, Padding = new Padding(12,4,12,4),
-            Margin = new Padding(20,4,20,8), ForeColor = Color.White, BackColor = Color.FromArgb(29,95,73), FlatStyle = FlatStyle.Flat };
-        var credit = new Label { Text = Language.Signature, AutoSize = true, Margin = new Padding(20,4,20,14) };
-        foreach (Control c in new Control[] {languages, label, open, credit}) {
+        var open = new Button { AutoSize = true, Anchor = AnchorStyles.Right, MinimumSize = new Size(110,40),
+            Padding = new Padding(12,4,12,4), Margin = Padding.Empty, ForeColor = Color.White,
+            BackColor = Color.FromArgb(29,95,73), FlatStyle = FlatStyle.Flat };
+        var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 1,
+            Padding = new Padding(20,12,20,12), BackColor = Color.White };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var credit = new Label { Text = Language.Signature, Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Margin = new Padding(0,0,8,0) };
+        footer.Controls.Add(credit,0,0);
+        footer.Controls.Add(open,1,0);
+        foreach (Control c in new Control[] {languages, label}) {
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             page.Controls.Add(c,0,page.RowStyles.Count-1);
         }
@@ -91,11 +109,13 @@ internal static class Setup
         (Language.English ? english : turkish).Checked = true;
         viewport.Controls.Add(page);
         form.Controls.Add(viewport);
+        form.Controls.Add(footer);
         form.AddCaption(null);
         form.Load += delegate {
             using (var graphics = form.CreateGraphics()) {
                 float scale = graphics.DpiX / 96f;
-                form.Size = new Size(Math.Min(area.Width,(int)(550*scale)),Math.Min(area.Height,(int)(295*scale)));
+                form.MinimumSize = new Size(Math.Min(area.Width,(int)(320*scale)),Math.Min(area.Height,(int)(220*scale)));
+                form.Size = new Size(Math.Min(area.Width,(int)(680*scale)),Math.Min(area.Height,(int)(400*scale)));
                 form.Location = new Point(area.Left+(area.Width-form.Width)/2,area.Top+(area.Height-form.Height)/2);
             }
         };
@@ -117,8 +137,7 @@ internal static class Setup
             } catch (Exception e) { label.Text = Language.T("Kurulum tamamlanamadı. ", "Installation failed. ") + e.Message; }
             finally { busy = false; open.Enabled = true; languages.Enabled = !done; }
         };
-        Application.Run(form);
-        return 0;
+        return form;
     }
 
     static RadioButton LanguageButton(string text, string name)
