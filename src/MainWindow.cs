@@ -54,7 +54,7 @@ namespace CanckaDownloader
         readonly RadioButton audioMode = new RadioButton { Text = Language.T("Ses", "Audio") };
         readonly RadioButton videoMode = new RadioButton { Text = Language.T("Video + ses", "Video + audio") };
         readonly SurfaceButton update = new SurfaceButton { Text = Language.T("Güncellemeyi denetle", "Check for updates") };
-        readonly Timer updateTimer = new Timer { Interval = 15 * 60 * 1000 };
+        readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer { Interval = 15 * 60 * 1000 };
         const int MaxActive = 3;
         int activeCount, sequence;
         bool running { get { return activeCount > 0 || queue.Count > 0; } }
