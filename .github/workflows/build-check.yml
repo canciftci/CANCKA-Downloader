@@ -1,19 +1,17 @@
 name: Windows build check
 on:
   push:
-    branches: ['cursor/**']
+    branches:
+      - 'cursor/**'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: cancka-windows-build-check-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: windows-2022
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
