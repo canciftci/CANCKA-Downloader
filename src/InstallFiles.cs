@@ -12,7 +12,7 @@ internal static class InstallFiles
     public const string ProductKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\CANCKA-Downloader";
     public const string RemoveExe = "CANCKAMedia-Kaldir.exe";
     public const string Engine = "yt-2026.11.24.232653";
-    // Installed process names shown in Task Manager / firewall prompts (not upstream names).
+    // Installed names shown in Task Manager / firewall prompts (never upstream Python tooling names).
     public const string EngineArchiveExe = "yt-dlp.exe";
     public const string EngineExe = "CANCKA-Motor.exe";
     public const string DenoArchiveExe = "deno.exe";
