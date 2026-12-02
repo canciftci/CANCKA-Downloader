@@ -105,10 +105,16 @@ internal static class Removal
                 RemovePrivateTree(Path.Combine(motor,InstallFiles.Engine));
                 RemovePrivateTree(Path.Combine(motor,"cache"));
                 RemovePrivateTree(Path.Combine(Root,"updates"));
-                if(Directory.Exists(ffmpeg)) foreach(var entry in InstallFiles.Manifest("ffmpeg.json").Keys)
-                    File.Delete(Path.Combine(ffmpeg,entry));
+                if(Directory.Exists(ffmpeg)) {
+                    foreach(var entry in InstallFiles.Manifest("ffmpeg.json").Keys)
+                        File.Delete(Path.Combine(ffmpeg, InstallFiles.FfmpegPath(entry)));
+                    File.Delete(Path.Combine(ffmpeg, InstallFiles.FfmpegArchiveExe));
+                }
                 RemoveEmpty(ffmpeg);
-                if(Directory.Exists(motor)) foreach(var name in new[]{"yt-dlp.exe","deno.exe"}) File.Delete(Path.Combine(motor,name));
+                if(Directory.Exists(motor)) foreach(var name in new[]{
+                    InstallFiles.EngineArchiveExe, InstallFiles.EngineExe,
+                    InstallFiles.DenoArchiveExe, InstallFiles.DenoExe })
+                    File.Delete(Path.Combine(motor,name));
                 // Remove any leftover versioned engine folders the clearer might have skipped while locked.
                 if(Directory.Exists(motor)) foreach(var dir in Directory.GetDirectories(motor,"yt-*"))
                     try { RemovePrivateTree(dir); } catch(IOException) {} catch(UnauthorizedAccessException) {}

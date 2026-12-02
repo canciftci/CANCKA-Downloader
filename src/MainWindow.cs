@@ -213,7 +213,6 @@ namespace CanckaDownloader
             if (IsDisposed || !IsHandleCreated) return;
             try { BeginInvoke(action); }
             catch (InvalidOperationException) { }
-            catch (ObjectDisposedException) { }
         }
 
         async void CheckUpdate(bool install)

@@ -430,7 +430,6 @@ namespace CanckaDownloader
             if (!watching || IsDisposed || !IsHandleCreated) return;
             try { BeginInvoke(new Action(() => RefreshTab(forceDom))); }
             catch (InvalidOperationException) { }
-            catch (ObjectDisposedException) { }
         }
         void OnWinEvent(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint eventThread, uint eventTime)
         {

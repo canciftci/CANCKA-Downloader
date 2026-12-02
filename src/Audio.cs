@@ -167,25 +167,25 @@ namespace CanckaDownloader
             cancel.ThrowIfCancellationRequested();
             var bin = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "motor");
             var start = new ProcessStartInfo {
-                FileName = Path.Combine(bin, InstallFiles.Engine, "yt-dlp.exe"), WorkingDirectory = bin,
+                FileName = Path.Combine(bin, InstallFiles.Engine, InstallFiles.EngineExe), WorkingDirectory = bin,
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
                 Arguments = "--ignore-config --no-plugin-dirs --no-playlist --no-overwrites --fixup detect_or_warn " +
-                    "--cache-dir \"" + Path.Combine(bin,"cache","yt-dlp") + "\" " +
+                    "--cache-dir \"" + Path.Combine(bin,"cache","motor") + "\" " +
                     "--no-simulate --no-progress --encoding utf-8 --windows-filenames -N 8 " +
                     "--socket-timeout 15 --retries 5 --fragment-retries 5 --retry-sleep fragment:1 " +
                     (forceIpv4 ? "-4 " : "") +
                     (video ? "-f \"bestvideo+bestaudio/best\" --merge-output-format mkv " : "-f bestaudio ") +
-                    "--ffmpeg-location \"" + Path.Combine(bin, "ffmpeg") + "\" " +
+                    "--ffmpeg-location \"" + Path.Combine(bin, "ffmpeg", InstallFiles.FfmpegExe) + "\" " +
                     "--match-filter \"live_status!=is_live & live_status!=is_upcoming\" " +
-                    "--js-runtimes \"deno:" + Path.Combine(bin, "deno.exe") + "\" " +
+                    "--js-runtimes \"deno:" + Path.Combine(bin, InstallFiles.DenoExe) + "\" " +
                     "-P \"" + folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar + ".\" " +
                     "-o \"%(title).120B.%(ext)s\" " +
                     "--print \"before_dl:" + TitlePrefix + "%(title)s\" --print \"after_move:" + FilePrefix + "%(filepath)s\" " +
                     "-- https://www.youtube.com/watch?v=" + id
             };
-            start.EnvironmentVariables["DENO_DIR"] = Path.Combine(bin,"cache","deno");
+            start.EnvironmentVariables["DENO_DIR"] = Path.Combine(bin,"cache","js");
             var errors = new Queue<string>();
             var errorGate = new object();
             using (var process = new Process { StartInfo = start })

@@ -28,19 +28,19 @@ namespace CanckaDownloader
                 InstallFiles.RetireSingleFileEngine();
                 InstallFiles.ClearRetiredEngines();
                 InstallFiles.ClearUpdateCache();
+                InstallFiles.ConcealEngineInternals(
+                    System.IO.Path.Combine(InstallFiles.Root, "motor", InstallFiles.Engine));
                 using (var window = new MainWindow(startup, resume))
                 {
                     var handle = window.Handle;
                     var listener = ThreadPool.RegisterWaitForSingleObject(show, delegate {
                         try { if (!window.IsDisposed && window.IsHandleCreated) window.BeginInvoke(new Action(window.Restore)); }
                         catch (InvalidOperationException) { }
-                        catch (ObjectDisposedException) { }
                     }, null, -1, false);
                     using (var request = new EventWaitHandle(false,EventResetMode.AutoReset,InstallFiles.ExitEvent)) {
                         var stop = ThreadPool.RegisterWaitForSingleObject(request,delegate {
                             try { if (!window.IsDisposed && window.IsHandleCreated) window.BeginInvoke(new Action(window.ExitIfIdle)); }
                             catch (InvalidOperationException) { }
-                            catch (ObjectDisposedException) { }
                         },null,-1,false);
                         try { Application.Run(window); }
                         finally { stop.Unregister(null); listener.Unregister(null); }
