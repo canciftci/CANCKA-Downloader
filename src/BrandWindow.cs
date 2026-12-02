@@ -200,6 +200,47 @@ internal class BrandWindow : Form
             dialog.ShowDialog(owner);
         }
     }
+    internal static bool AskUpdate(Form owner, string version)
+    {
+        using (var dialog = new BrandWindow {
+            Text = Language.Name, MaximizeBox = false, MinimizeBox = false,
+            ShowInTaskbar = owner == null || !owner.Visible,
+            StartPosition = owner == null || !owner.Visible ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent,
+            BackColor = Color.FromArgb(242,245,241), Font = new Font(Language.BodyFont,10) }) {
+            var area = owner == null || !owner.Visible ? Screen.FromPoint(Cursor.Position).WorkingArea : Screen.FromControl(owner).WorkingArea;
+            using (var g = dialog.CreateGraphics()) {
+                dialog.Size = new Size(Math.Min(area.Width,(int)(460*g.DpiX/96)), Math.Min(area.Height,(int)(240*g.DpiY/96)));
+            }
+            var message = new Label {
+                Dock = DockStyle.Fill, AutoSize = false,
+                Text = Language.T("Yeni güncelleme mevcut (v" + version + "). İndirilip kurulsun mu?",
+                    "A new update is available (v" + version + "). Download and install it?"),
+                Padding = new Padding(4)
+            };
+            var actions = new FlowLayoutPanel {
+                Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft,
+                AutoSize = true, WrapContents = false, Padding = new Padding(0,8,0,0)
+            };
+            var yes = new Button {
+                Text = Language.T("Evet / Güncelle", "Yes / Update"), AutoSize = true,
+                Padding = new Padding(12,4,12,4), FlatStyle = FlatStyle.Flat,
+                ForeColor = LightInk, BackColor = Pine, DialogResult = DialogResult.Yes
+            };
+            var later = new Button {
+                Text = Language.T("Hayır / Daha sonra", "No / Later"), AutoSize = true,
+                Padding = new Padding(12,4,12,4), Margin = new Padding(0,0,8,0),
+                FlatStyle = FlatStyle.Flat, BackColor = Color.White, ForeColor = Pine,
+                DialogResult = DialogResult.No
+            };
+            later.FlatAppearance.BorderColor = Color.FromArgb(178,201,188);
+            actions.Controls.Add(yes); actions.Controls.Add(later);
+            var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16) };
+            body.Controls.Add(message); body.Controls.Add(actions);
+            dialog.Controls.Add(body); dialog.AddCaption(null);
+            dialog.AcceptButton = yes; dialog.CancelButton = later;
+            return dialog.ShowDialog(owner) == DialogResult.Yes;
+        }
+    }
     protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); if(band!=null) band.RefreshTitle(); }
     protected override void OnResize(EventArgs e) { base.OnResize(e); if(IsHandleCreated && !Disposing) RefreshFrame(); }
     void PaintRim(IntPtr dc)

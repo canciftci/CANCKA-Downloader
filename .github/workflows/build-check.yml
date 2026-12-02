@@ -1,0 +1,45 @@
+name: Windows build check
+on:
+  push:
+    branches: ['cursor/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cancka-windows-build-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build programs
+        run: ./build.ps1 -Stage Programs
+      - name: Build uninstaller
+        run: |
+          $zip = 'signing/tools/nsis-3.13.zip'
+          if ((Get-FileHash $zip).Hash -ne 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8') { throw 'NSIS archive hash mismatch' }
+          Expand-Archive $zip "$env:RUNNER_TEMP/nsis"
+          ./build.ps1 -Stage Uninstaller -MakeNsis "$env:RUNNER_TEMP/nsis/nsis-3.13/makensis.exe"
+      - name: Build installer
+        run: ./build.ps1 -Stage Installer
+      - name: Verify outputs
+        run: |
+          $files = @(
+            'dist/CANCKA-Downloader.exe',
+            'dist/CANCKAMedia-Maintenance.exe',
+            'dist/CANCKAMedia-Kaldir.exe',
+            'dist/CANCKA-Downloader-Kur.exe'
+          )
+          foreach ($path in $files) {
+            $item = Get-Item -LiteralPath $path
+            if ($item.Length -lt 1024) { throw "Unexpected empty build output: $path" }
+            $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($item.FullName)
+            if ($info.ProductName -cne 'CANCKA-Downloader') { throw "Product mismatch: $path" }
+            Write-Output "$($item.Name) $($info.FileVersion) $($item.Length) bytes"
+          }

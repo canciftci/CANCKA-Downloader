@@ -26,16 +26,21 @@ namespace CanckaDownloader
             {
                 if (!first) { show.Set(); return 0; }
                 InstallFiles.RetireSingleFileEngine();
+                InstallFiles.ClearRetiredEngines();
+                InstallFiles.ClearUpdateCache();
                 using (var window = new MainWindow(startup, resume))
                 {
                     var handle = window.Handle;
                     var listener = ThreadPool.RegisterWaitForSingleObject(show, delegate {
-                        try { window.BeginInvoke(new Action(window.Restore)); }
+                        try { if (!window.IsDisposed && window.IsHandleCreated) window.BeginInvoke(new Action(window.Restore)); }
                         catch (InvalidOperationException) { }
+                        catch (ObjectDisposedException) { }
                     }, null, -1, false);
                     using (var request = new EventWaitHandle(false,EventResetMode.AutoReset,InstallFiles.ExitEvent)) {
                         var stop = ThreadPool.RegisterWaitForSingleObject(request,delegate {
-                            try { window.BeginInvoke(new Action(window.ExitIfIdle)); } catch (InvalidOperationException) { }
+                            try { if (!window.IsDisposed && window.IsHandleCreated) window.BeginInvoke(new Action(window.ExitIfIdle)); }
+                            catch (InvalidOperationException) { }
+                            catch (ObjectDisposedException) { }
                         },null,-1,false);
                         try { Application.Run(window); }
                         finally { stop.Unregister(null); listener.Unregister(null); }

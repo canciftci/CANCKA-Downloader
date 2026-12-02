@@ -2,12 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace CanckaDownloader
 {
     internal sealed class DownloadNotice : FloatingWindow
     {
+        [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+
         sealed class Row : Panel
         {
             public readonly Label Title = new Label { AutoEllipsis = true, UseMnemonic = false };
@@ -18,6 +21,7 @@ namespace CanckaDownloader
             public readonly Stopwatch CompletedFor = new Stopwatch();
             public string FilePath;
             public bool Dismissed;
+            public bool Active;
             public string Caption = Language.T("Sırada", "Queued");
             public Row()
             {
@@ -49,6 +53,7 @@ namespace CanckaDownloader
         readonly Label header = new Label { Text = Language.T("CANCKA  ·  İndirmeler", "CANCKA  ·  Downloads") };
         Screen monitor;
         public event Action<string> ShowInFolder;
+        public event Action<int> CancelRequested;
 
         public DownloadNotice()
         {
@@ -67,21 +72,29 @@ namespace CanckaDownloader
                     else if (r.Clock.IsRunning) UpdateState(r);
                 }
                 foreach (var n in expired) Remove(n);
-                if (expired.Count > 0 || (Visible && !monitor.WorkingArea.Contains(Bounds))) Arrange();
+                if (expired.Count > 0 || (Visible && (monitor == null || !monitor.WorkingArea.Contains(Bounds)))) Arrange();
             };
         }
 
         public void Queued(int number, string id, bool video)
         {
-            if (!Visible) monitor = Screen.FromHandle(ChromeAddress.GetForegroundWindow());
+            if (!Visible || monitor == null) monitor = Screen.FromHandle(ChromeAddress.GetForegroundWindow()) ?? Screen.PrimaryScreen;
             var row = new Row();
             row.Title.Text = number + ". " + (video ? "Video" : Language.T("Ses", "Audio")) + " · " + id;
+            row.Folder.Text = Language.T("İptal", "Cancel");
             row.Close.Click += delegate {
                 if (row.CompletedFor.IsRunning) Remove(number);
-                else { row.Dismissed = true; row.Hide(); }
+                else {
+                    if (CancelRequested != null) CancelRequested(number);
+                    row.Dismissed = true; row.Hide();
+                }
                 Arrange();
             };
             row.Folder.Click += delegate {
+                if (row.Active || !row.CompletedFor.IsRunning) {
+                    if (CancelRequested != null) CancelRequested(number);
+                    return;
+                }
                 if (ShowInFolder != null) ShowInFolder(row.FilePath);
             };
             rows.Add(number, row);
@@ -92,7 +105,9 @@ namespace CanckaDownloader
         public void Started(int number)
         {
             var r = rows[number];
+            r.Active = true;
             r.Caption = Language.T("İndiriliyor", "Downloading");
+            r.Folder.Text = Language.T("İptal", "Cancel");
             r.Clock.Start();
             UpdateState(r);
         }
@@ -104,7 +119,9 @@ namespace CanckaDownloader
         }
         public void Finished(int number, string name, string filePath)
         {
-            var r = rows[number];
+            Row r;
+            if (!rows.TryGetValue(number, out r)) return;
+            r.Active = false;
             r.Clock.Stop();
             r.CompletedFor.Start();
             r.Caption = filePath == null ? Language.T("Başarısız", "Failed") : Language.T("İndirildi", "Downloaded");
@@ -127,6 +144,14 @@ namespace CanckaDownloader
             rows.Remove(number);
             r.Dispose();
         }
+        float CurrentScale()
+        {
+            try {
+                if (IsHandleCreated) return Math.Max(1f, GetDpiForWindow(Handle) / 96f);
+            } catch (EntryPointNotFoundException) { }
+            if (monitor != null) return monitor.Bounds.Width > 0 ? 1f : 1f;
+            return 1f;
+        }
         void Arrange()
         {
             // A parent's hidden state also makes Control.Visible false.
@@ -134,11 +159,15 @@ namespace CanckaDownloader
             int count = 0;
             foreach (var r in rows.Values) if (!r.Dismissed) count++;
             if (count == 0) { Hide(); timer.Stop(); return; }
-            monitor = Screen.FromPoint(new Point(monitor.Bounds.Left + monitor.Bounds.Width/2, monitor.Bounds.Top + monitor.Bounds.Height/2));
+            if (monitor == null) monitor = Screen.PrimaryScreen;
+            else monitor = Screen.FromPoint(new Point(monitor.Bounds.Left + monitor.Bounds.Width/2, monitor.Bounds.Top + monitor.Bounds.Height/2)) ?? monitor;
             var area = monitor.WorkingArea;
             if (!Visible) Location = area.Location;
-            float scale;
-            using (var g = CreateGraphics()) scale = g.DpiX / 96f;
+            float scale = CurrentScale();
+            if (IsHandleCreated) {
+                try { scale = Math.Max(1f, GetDpiForWindow(Handle) / 96f); }
+                catch (EntryPointNotFoundException) { }
+            }
             int margin = (int)(12 * scale), heading = (int)(32 * scale);
             int w = Math.Min((int)(350 * scale), area.Width - 2 * margin);
             int rowHeight = (int)Math.Round(80 * scale);

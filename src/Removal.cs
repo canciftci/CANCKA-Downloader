@@ -101,6 +101,7 @@ internal static class Removal
                 var chrome=Path.Combine(Root,"Chrome"); CheckDirectory(chrome);
                 RemoveTransfers();
                 RemoveUpdateTemps();
+                InstallFiles.ClearRetiredEngines();
                 RemovePrivateTree(Path.Combine(motor,InstallFiles.Engine));
                 RemovePrivateTree(Path.Combine(motor,"cache"));
                 RemovePrivateTree(Path.Combine(Root,"updates"));
@@ -108,6 +109,9 @@ internal static class Removal
                     File.Delete(Path.Combine(ffmpeg,entry));
                 RemoveEmpty(ffmpeg);
                 if(Directory.Exists(motor)) foreach(var name in new[]{"yt-dlp.exe","deno.exe"}) File.Delete(Path.Combine(motor,name));
+                // Remove any leftover versioned engine folders the clearer might have skipped while locked.
+                if(Directory.Exists(motor)) foreach(var dir in Directory.GetDirectories(motor,"yt-*"))
+                    try { RemovePrivateTree(dir); } catch(IOException) {} catch(UnauthorizedAccessException) {}
                 RemoveEmpty(motor);
                 if(Directory.Exists(chrome)) foreach (var name in new[]{"16.png","48.png","128.png","manifest.json","worker.js"})
                     File.Delete(Path.Combine(chrome,name));

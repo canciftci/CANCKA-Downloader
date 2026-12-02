@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
@@ -30,6 +31,40 @@ internal static class InstallFiles
                 if(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","")!="8C794D80C1BE71CC70108CD3E02DE6288B92C8C64E961EDDE96BA3FED4B6F8B0") return;
             File.Delete(old);
         } catch(IOException) {} catch(UnauthorizedAccessException) {}
+    }
+    public static void ClearUpdateCache()
+    {
+        var updates = Path.Combine(Root, "updates");
+        if (!Directory.Exists(updates)) return;
+        try {
+            if ((File.GetAttributes(updates) & FileAttributes.ReparsePoint) != 0) return;
+        } catch (IOException) { return; } catch (UnauthorizedAccessException) { return; }
+        foreach (var dir in Directory.GetDirectories(updates)) {
+            try {
+                if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) continue;
+                Directory.Delete(dir, true);
+            } catch (IOException) {} catch (UnauthorizedAccessException) {}
+        }
+        try {
+            if (Directory.GetFileSystemEntries(updates).Length == 0) Directory.Delete(updates);
+        } catch (IOException) {} catch (UnauthorizedAccessException) {}
+    }
+    public static void ClearRetiredEngines()
+    {
+        var motor = Path.Combine(Root, "motor");
+        if (!Directory.Exists(motor)) return;
+        try {
+            if ((File.GetAttributes(motor) & FileAttributes.ReparsePoint) != 0) return;
+        } catch (IOException) { return; } catch (UnauthorizedAccessException) { return; }
+        foreach (var dir in Directory.GetDirectories(motor)) {
+            var name = Path.GetFileName(dir);
+            if (!Regex.IsMatch(name, @"^yt-", RegexOptions.IgnoreCase) ||
+                String.Equals(name, Engine, StringComparison.OrdinalIgnoreCase)) continue;
+            try {
+                if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) continue;
+                Directory.Delete(dir, true);
+            } catch (IOException) {} catch (UnauthorizedAccessException) {}
+        }
     }
     public static void Register()
     {

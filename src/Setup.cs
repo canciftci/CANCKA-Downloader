@@ -19,6 +19,9 @@ internal static class Setup
 {
     const string DenoHash = "924397800533D3EB0ED0C889B20AD70E18B970D93ACD8135BC043F425E528266";
     const string DenoZipHash = "CBA84B26E0DF5AE7F74FC66B86A95B866872A86292EBD84FA1E959927EDD93BF";
+    // Pin the exact GitHub release asset (id 587699107). The upstream "latest" tag is mutable.
+    const string FfmpegAssetUrl = "https://api.github.com/repos/mhogomchungu/packages/releases/assets/587699107";
+    const string FfmpegZipHash = "23DA05B0380DB3BECDD519455D196F164BE5696E777125AEE91BF96367AA3223";
     static readonly string Programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
     static readonly string Root = InstallFiles.Root;
     static readonly string ChromeFolder = Path.Combine(Root, "Chrome");
@@ -38,7 +41,13 @@ internal static class Setup
         {
             try {
                 try { using (var prior = Process.GetProcessById(Int32.Parse(args[1]))) {
-                    if (String.Equals(prior.MainModule.FileName, AppFile, StringComparison.OrdinalIgnoreCase) && !prior.WaitForExit(15000))
+                    string priorPath = null;
+                    try { priorPath = prior.MainModule.FileName; }
+                    catch (System.ComponentModel.Win32Exception) { }
+                    catch (InvalidOperationException) { }
+                    if (priorPath != null &&
+                        String.Equals(priorPath, AppFile, StringComparison.OrdinalIgnoreCase) &&
+                        !prior.WaitForExit(15000))
                         throw new IOException(Language.T("Açık indirme penceresi kapanmadı.", "The running application did not close."));
                 } } catch (ArgumentException) { }
                 Install(delegate {});
@@ -62,6 +71,14 @@ internal static class Setup
         using (var window = CreateSetupWindow(Screen.FromPoint(Cursor.Position).WorkingArea))
             Application.Run(window);
         return 0;
+    }
+
+    static void Ui(Form form, Action action)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
+        try { form.BeginInvoke(action); }
+        catch (InvalidOperationException) { }
+        catch (ObjectDisposedException) { }
     }
 
     static Form CreateSetupWindow(Rectangle area)
@@ -128,7 +145,7 @@ internal static class Setup
             busy = true; open.Enabled = languages.Enabled = false;
             label.Text = Language.T("Bileşenler kontrol ediliyor…", "Checking components…");
             try {
-                await Task.Run(() => Install(message => form.BeginInvoke(new Action(() => label.Text = message))));
+                await Task.Run(() => Install(message => Ui(form, () => label.Text = message)));
                 Language.Save(Language.English);
                 label.Text = Language.T("Kurulum tamamlandı. Chrome’da bir YouTube videosu açarak başlayabilirsin.",
                     "Installation complete. Open a YouTube video in Chrome to get started.");
@@ -164,9 +181,38 @@ internal static class Setup
         string staged = Path.Combine(Path.GetDirectoryName(target),".cancka-" + Guid.NewGuid().ToString("N") + ".tmp");
         try {
             File.Copy(source, staged);
-            if (File.Exists(target)) File.Replace(staged, target, null);
-            else File.Move(staged, target);
-        } finally { if (File.Exists(staged)) File.Delete(staged); }
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    if (File.Exists(target)) File.Replace(staged, target, null);
+                    else File.Move(staged, target);
+                    break;
+                } catch (IOException) {
+                    if (attempt >= 4) throw;
+                    Thread.Sleep(200);
+                } catch (UnauthorizedAccessException) {
+                    if (attempt >= 4) throw;
+                    Thread.Sleep(200);
+                }
+            }
+        } finally { if (File.Exists(staged)) try { File.Delete(staged); } catch (IOException) {} catch (UnauthorizedAccessException) {} }
+    }
+
+    static ZipArchiveEntry RequireEntry(ZipArchive archive, string name)
+    {
+        var entry = archive.GetEntry(name);
+        if (entry == null)
+            throw new InvalidDataException(Language.T("Arşivde beklenen dosya yok: ", "Archive is missing expected file: ") + name);
+        return entry;
+    }
+
+    static void Download(string url, string dest, bool githubAsset = false)
+    {
+        using (var web = new WebClient())
+        {
+            web.Headers[HttpRequestHeader.UserAgent] = "CANCKA-Downloader/1.0";
+            if (githubAsset) web.Headers[HttpRequestHeader.Accept] = "application/octet-stream";
+            web.DownloadFile(url, dest);
+        }
     }
 
     static void Runtime(string name, string expected, string url, string zipHash, string temp, Action<string> progress)
@@ -181,15 +227,11 @@ internal static class Setup
         progress(Language.T("CANCKA Media bileşenleri hazırlanıyor…", "Preparing CANCKA Media components…"));
         var binary = Path.Combine(temp, name);
         var asset = zipHash == null ? binary : binary + ".zip";
-        using (var web = new WebClient())
-        {
-            web.Headers[HttpRequestHeader.UserAgent] = "CANCKA-Downloader/1.0";
-            web.DownloadFile(url, asset);
-        }
+        Download(url, asset);
         if (zipHash != null)
         {
             if (Hash(asset) != zipHash) throw new InvalidDataException(Language.T("Arşiv doğrulanamadı.", "Archive verification failed."));
-            using (var archive = ZipFile.OpenRead(asset)) archive.GetEntry(name).ExtractToFile(binary);
+            using (var archive = ZipFile.OpenRead(asset)) RequireEntry(archive, name).ExtractToFile(binary);
         }
         if (Hash(binary) != expected) throw new InvalidDataException(name + Language.T(" doğrulanamadı.", " could not be verified."));
         Publish(binary, dest);
@@ -216,14 +258,13 @@ internal static class Setup
         if (valid) return;
         progress(Language.T("CANCKA Media indirme motoru hazırlanıyor…","Preparing the CANCKA Media download engine…"));
         string zip = Path.Combine(temp,"engine.zip");
-        using(var web = new WebClient())
-            web.DownloadFile("https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2026.11.24.232653/yt-dlp_win.zip",zip);
+        Download("https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2026.11.24.232653/yt-dlp_win.zip", zip);
         if (Hash(zip) != archiveHash) throw new InvalidDataException(Language.T("Motor arşivi doğrulanamadı.","Engine archive verification failed."));
         using(var archive=ZipFile.OpenRead(zip)) {
             foreach(var entry in files) {
                 string staged=Path.Combine(temp,"engine",entry.Key), target=Path.Combine(dest,entry.Key);
                 Directory.CreateDirectory(Path.GetDirectoryName(staged));
-                archive.GetEntry(entry.Key).ExtractToFile(staged);
+                RequireEntry(archive, entry.Key).ExtractToFile(staged);
                 if(Hash(staged)!=entry.Value) throw new InvalidDataException(entry.Key);
                 Directory.CreateDirectory(Path.GetDirectoryName(target));
                 Publish(staged,target);
@@ -252,13 +293,13 @@ internal static class Setup
         }
         progress(Language.T("Video birleştirme bileşeni indiriliyor…", "Downloading the media merging component…"));
         string zip = Path.Combine(temp, "ffmpeg.zip");
-        using (var web = new WebClient()) web.DownloadFile("https://github.com/mhogomchungu/packages/releases/download/latest/ffmpeg-n9.0-win64-gpl-shared.zip", zip);
-        if (Hash(zip) != "23DA05B0380DB3BECDD519455D196F164BE5696E777125AEE91BF96367AA3223") throw new InvalidDataException(Language.T("FFmpeg arşivi doğrulanamadı.", "FFmpeg archive verification failed."));
+        Download(FfmpegAssetUrl, zip, githubAsset: true);
+        if (Hash(zip) != FfmpegZipHash) throw new InvalidDataException(Language.T("FFmpeg arşivi doğrulanamadı.", "FFmpeg archive verification failed."));
         using (var archive = ZipFile.OpenRead(zip))
         {
             foreach (var entry in files) {
                 var file = Path.Combine(temp, entry.Key);
-                archive.GetEntry("ffmpeg-n9.0-win64-gpl-shared/bin/" + entry.Key).ExtractToFile(file);
+                RequireEntry(archive, "ffmpeg-n9.0-win64-gpl-shared/bin/" + entry.Key).ExtractToFile(file);
                 if (Hash(file) != entry.Value) throw new InvalidDataException(entry.Key + Language.T(" doğrulanamadı.", " could not be verified."));
                 Publish(file, Path.Combine(dest, entry.Key));
             }
@@ -302,9 +343,16 @@ internal static class Setup
             {
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
                 Directory.CreateDirectory(Path.Combine(Root, "motor"));
-                Engine(temp, progress);
-                Runtime("deno.exe", DenoHash, "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip", DenoZipHash, temp, progress);
-                Ffmpeg(temp, progress);
+                string engineTemp = Directory.CreateDirectory(Path.Combine(temp, "engine-dl")).FullName;
+                string denoTemp = Directory.CreateDirectory(Path.Combine(temp, "deno-dl")).FullName;
+                string ffmpegTemp = Directory.CreateDirectory(Path.Combine(temp, "ffmpeg-dl")).FullName;
+                var progressLock = new object();
+                Action<string> safeProgress = message => { lock (progressLock) progress(message); };
+                Task.WaitAll(
+                    Task.Run(() => Engine(engineTemp, safeProgress)),
+                    Task.Run(() => Runtime("deno.exe", DenoHash, "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip", DenoZipHash, denoTemp, safeProgress)),
+                    Task.Run(() => Ffmpeg(ffmpegTemp, safeProgress)));
+                InstallFiles.ClearRetiredEngines();
                 Resource("remove.exe", Path.Combine(Root,InstallFiles.RemoveExe), temp);
                 Resource("license.txt", Path.Combine(Root,"CANCKA-LICENSE.txt"), temp);
                 Resource("app.exe", AppFile, temp);

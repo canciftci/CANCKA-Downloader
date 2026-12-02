@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -49,6 +50,7 @@ namespace CanckaDownloader
         sealed class Job { public string Id; public bool Video; public int Number; public string Key { get { return Id + (Video ? "-v" : "-a"); } } }
         readonly Queue<Job> queue = new Queue<Job>();
         readonly HashSet<string> pending = new HashSet<string>();
+        readonly Dictionary<int, CancellationTokenSource> cancellations = new Dictionary<int, CancellationTokenSource>();
         readonly RadioButton audioMode = new RadioButton { Text = Language.T("Ses", "Audio") };
         readonly RadioButton videoMode = new RadioButton { Text = Language.T("Video + ses", "Video + audio") };
         readonly SurfaceButton update = new SurfaceButton { Text = Language.T("Güncellemeyi denetle", "Check for updates") };
@@ -57,14 +59,19 @@ namespace CanckaDownloader
         int activeCount, sequence;
         bool running { get { return activeCount > 0 || queue.Count > 0; } }
         FormWindowState lastVisibleState = FormWindowState.Normal;
-        bool exiting, listening, refreshingMode, updating;
+        bool exiting, listening, refreshingMode, updating, updatePromptOpen;
+        Updates pendingUpdate;
+        string snoozedVersion;
+        DateTime snoozeUntil = DateTime.MinValue;
 
         public MainWindow(bool startup, bool resume = false)
         {
             overlay = new BrowserOverlay(Submit, ChromeAddress.GetForegroundWindow);
             Text = Language.Name;
             Icon = Icon.ExtractAssociatedIcon(typeof(MainWindow).Assembly.Location);
-            status.Text = Language.T("YouTube bağlantısını yapıştırınca indirme başlar.", "Paste a YouTube link to start downloading.");
+            status.Text = resume
+                ? Language.T("Sürüm ", "Version ") + Updates.VersionName + Language.T(" hazır.", " is ready.")
+                : Language.T("YouTube bağlantısını yapıştırınca indirme başlar.", "Paste a YouTube link to start downloading.");
             paste.Click += delegate { ReadClipboard(true); };
             field.Pasted += delegate { if (Audio.VideoId(field.Text) != null) Submit(field.Text); };
             field.KeyDown += delegate(object s, KeyEventArgs e) {
@@ -100,6 +107,7 @@ namespace CanckaDownloader
                 if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Reveal(history.SelectedItem as Entry); }
             };
             notice.ShowInFolder += ShowInFolder;
+            notice.CancelRequested += CancelJob;
             reveal.Text = Language.T("Klasörde göster", "Show in folder");
             reveal.Enabled = false;
             reveal.Click += delegate { Reveal(history.SelectedItem as Entry); };
@@ -115,7 +123,7 @@ namespace CanckaDownloader
             startupItem.Click += delegate { Preferences.Startup = !Preferences.Startup; };
             var trayItem = settingsMenu.Items.Add(Language.T("Sistem tepsisine küçült", "Minimize to system tray")) as ToolStripMenuItem;
             trayItem.Click += delegate { Preferences.Set("Tray", !Preferences.Get("Tray", true)); };
-            var autoItem = settingsMenu.Items.Add(Language.T("İmzalı güncellemeleri otomatik yükle", "Install signed updates automatically")) as ToolStripMenuItem;
+            var autoItem = settingsMenu.Items.Add(Language.T("Güncellemeleri otomatik denetle", "Check for updates automatically")) as ToolStripMenuItem;
             autoItem.Click += delegate {
                 bool enabled = !Preferences.Get("AutoUpdate", true);
                 Preferences.Set("AutoUpdate", enabled);
@@ -160,7 +168,7 @@ namespace CanckaDownloader
             tray.MouseClick += delegate(object s, MouseEventArgs e) {
                 if (e.Button == MouseButtons.Left && !overlay.TryTrayDownload()) Restore();
             };
-            if (startup && Preferences.Get("Tray", true)) { WindowState = FormWindowState.Minimized; ShowInTaskbar = false; }
+            if (startup && Preferences.Get("Tray", true)) { WindowState = FormWindowState.Minimized; }
             Resize += delegate {
                 if (WindowState != FormWindowState.Minimized) lastVisibleState = WindowState;
                 else if (Preferences.Get("Tray", true)) Hide();
@@ -179,7 +187,12 @@ namespace CanckaDownloader
                     else if (running) { e.Cancel = true; status.Text = Language.T("İndirmeler tamamlandığında kapatabilirsin.", "You can close the app when your downloads finish."); }
                 }
             };
-            FormClosed += delegate { overlay.Dispose(); notice.Dispose(); if (listening) RemoveClipboardFormatListener(Handle); updateTimer.Dispose(); tray.Dispose(); menu.Dispose(); menuMark.Dispose(); settingsMenu.Dispose(); };
+            FormClosed += delegate {
+                foreach (var cts in cancellations.Values) cts.Cancel();
+                overlay.Dispose(); notice.Dispose();
+                if (listening) { try { RemoveClipboardFormatListener(Handle); } catch (Exception) {} listening = false; }
+                updateTimer.Dispose(); tray.Dispose(); menu.Dispose(); menuMark.Dispose(); settingsMenu.Dispose();
+            };
         }
 
         internal void ExitIfIdle()
@@ -194,10 +207,20 @@ namespace CanckaDownloader
             audioMode.Checked = !videoMode.Checked;
             refreshingMode = false;
         }
+
+        void Ui(Action action)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try { BeginInvoke(action); }
+            catch (InvalidOperationException) { }
+            catch (ObjectDisposedException) { }
+        }
+
         async void CheckUpdate(bool install)
         {
-            if (updating || running) {
-                if (install && running) status.Text = Language.T("Güncelleme için indirmelerin bitmesini bekle.", "Wait for your downloads to finish before updating.");
+            if (updating) {
+                if (install && running)
+                    SetStatus(Language.T("Güncelleme için indirmelerin bitmesini bekle.", "Wait for your downloads to finish before updating."));
                 return;
             }
             updating = true;
@@ -206,14 +229,39 @@ namespace CanckaDownloader
             try {
                 var next = await Updates.Check();
                 if (IsDisposed) return;
-                if (next == null) { if (install) status.Text = Language.T("Güncel sürümü kullanıyorsun · ", "You have the latest version · ") + Updates.VersionName; return; }
+                if (next == null) {
+                    if (install) SetStatus(Language.T("Güncel sürümü kullanıyorsun · ", "You have the latest version · ") + Updates.VersionName);
+                    pendingUpdate = null;
+                    return;
+                }
+                pendingUpdate = next;
                 update.Text = Language.T("Güncelle · ", "Update · ") + next.Version;
-                if (running || (!install && !Preferences.Get("AutoUpdate", true))) return;
-                if (install) status.Text = Language.T("Güncelleme indiriliyor…", "Downloading update…");
+                if (!install && !Preferences.Get("AutoUpdate", true)) return;
+                if (!install) {
+                    if (running) return; // keep the button ready; prompt once the queue is idle
+                    if (String.Equals(snoozedVersion, next.Version, StringComparison.Ordinal) && DateTime.UtcNow < snoozeUntil)
+                        return;
+                    if (updatePromptOpen) return;
+                    updatePromptOpen = true;
+                    bool accept;
+                    try { accept = BrandWindow.AskUpdate(Visible ? this : null, next.Version); }
+                    finally { updatePromptOpen = false; }
+                    if (!accept) {
+                        snoozedVersion = next.Version;
+                        snoozeUntil = DateTime.UtcNow.AddMinutes(15);
+                        return;
+                    }
+                }
+                SetStatus(Language.T("Güncelleme indiriliyor…", "Downloading update…"));
                 installer = await next.GetInstaller();
                 using (var locked = new FileStream(installer, FileMode.Open, FileAccess.Read, FileShare.Read)) {
                     await Task.Run(() => next.Verify(installer));
-                    if (running || IsDisposed || exiting || (!install && !Preferences.Get("AutoUpdate", true))) return;
+                    if (IsDisposed || exiting) return;
+                    while (running && !IsDisposed && !exiting) {
+                        SetStatus(Language.T("Güncelleme, indirmelerin bitmesini bekliyor…", "Update is waiting for downloads to finish…"));
+                        await Task.Delay(500);
+                    }
+                    if (IsDisposed || exiting || (!install && !Preferences.Get("AutoUpdate", true))) return;
                     var args = "/update " + Process.GetCurrentProcess().Id + (Visible ? "" : " /startup");
                     Process.Start(new ProcessStartInfo(installer, args) { UseShellExecute = false });
                     installer = null;
@@ -221,7 +269,7 @@ namespace CanckaDownloader
                     Close();
                 }
             }
-            catch (Exception e) { if (install && !IsDisposed) status.Text = Language.T("Güncelleme tamamlanamadı. ", "Update failed. ") + e.Message; }
+            catch (Exception e) { if ((install || Preferences.Get("AutoUpdate", true)) && !IsDisposed) SetStatus(Language.T("Güncelleme tamamlanamadı. ", "Update failed. ") + e.Message); }
             finally {
                 if (installer != null) Updates.Discard(installer);
                 updating = false;
@@ -229,18 +277,54 @@ namespace CanckaDownloader
             }
         }
 
+        void OfferPendingUpdate()
+        {
+            if (pendingUpdate == null || running || updating || !Preferences.Get("AutoUpdate", true)) return;
+            if (String.Equals(snoozedVersion, pendingUpdate.Version, StringComparison.Ordinal) && DateTime.UtcNow < snoozeUntil) return;
+            CheckUpdate(false);
+        }
+
+        void SetStatus(string text)
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) { Ui(() => { if (!IsDisposed) status.Text = text; }); return; }
+            status.Text = text;
+        }
+
         void UpdateListener()
         {
+            if (!IsHandleCreated) return;
             if (monitor.Checked && !listening) listening = AddClipboardFormatListener(Handle);
             else if (!monitor.Checked && listening) { RemoveClipboardFormatListener(Handle); listening = false; }
+        }
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            listening = false;
+            UpdateListener();
+        }
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            if (listening) {
+                try { RemoveClipboardFormatListener(Handle); } catch (Exception) {}
+                listening = false;
+            }
+            base.OnHandleDestroyed(e);
         }
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == 0x02E0 && viewReady) { ApplyMonitorDpi(ref m); return; }
             base.WndProc(ref m);
-            if (m.Msg == 0x31D && listening) BeginInvoke(new Action(delegate { ReadClipboard(false); }));
+            if (m.Msg == 0x31D && listening) Ui(delegate { ReadClipboard(false); });
         }
-        public void Restore() { ShowInTaskbar = true; Show(); if (WindowState == FormWindowState.Minimized) WindowState = lastVisibleState; Activate(); }
+        public void Restore()
+        {
+            // Avoid flipping ShowInTaskbar before Show when possible; Handle recreation is covered by OnHandleCreated.
+            Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = lastVisibleState;
+            if (!ShowInTaskbar) ShowInTaskbar = true;
+            Activate();
+        }
         void ReadClipboard(bool explicitPaste)
         {
             try {
@@ -295,6 +379,26 @@ namespace CanckaDownloader
             StartWaiting();
         }
 
+        void CancelJob(int number)
+        {
+            CancellationTokenSource cts;
+            if (cancellations.TryGetValue(number, out cts)) {
+                cts.Cancel();
+                return;
+            }
+            var kept = new Queue<Job>();
+            while (queue.Count > 0) {
+                var job = queue.Dequeue();
+                if (job.Number == number) {
+                    pending.Remove(job.Key);
+                    notice.Finished(job.Number, null, null);
+                } else kept.Enqueue(job);
+            }
+            while (kept.Count > 0) queue.Enqueue(kept.Dequeue());
+            if (!running) OfferPendingUpdate();
+            else StartWaiting();
+        }
+
         void StartWaiting()
         {
             while (activeCount < MaxActive && queue.Count > 0) {
@@ -303,30 +407,42 @@ namespace CanckaDownloader
                 DownloadJob(job);
             }
             if (running) status.Text = Language.T("İndiriliyor · ", "Downloading · ") + activeCount + (queue.Count == 0 ? "" : Language.T("     Sırada · ", "     Queued · ") + queue.Count);
+            else OfferPendingUpdate();
         }
 
         async void DownloadJob(Job job)
         {
             var entry = new Entry();
             var clock = Stopwatch.StartNew();
+            var cts = new CancellationTokenSource();
+            cancellations[job.Number] = cts;
             notice.Started(job.Number);
             try {
                 entry.FilePath = await Task.Run(() => Audio.Download("https://youtu.be/" + job.Id, job.Video,
-                    title => BeginInvoke(new Action(() => notice.TitleReady(job.Number, title)))));
-                status.Text = Language.T("Dosya hazır · ", "File ready · ") + clock.Elapsed.TotalSeconds.ToString("0.0") + Language.T(" sn", " s");
+                    title => Ui(() => notice.TitleReady(job.Number, title)), cts.Token));
+                SetStatus(Language.T("Dosya hazır · ", "File ready · ") + clock.Elapsed.TotalSeconds.ToString("0.0") + Language.T(" sn", " s"));
                 notice.Finished(job.Number, Path.GetFileName(entry.FilePath), entry.FilePath);
+            } catch (OperationCanceledException) {
+                entry.Detail = job.Id + " · " + Language.T("İptal edildi", "Cancelled");
+                SetStatus(Language.T("İndirme iptal edildi.", "Download cancelled."));
+                notice.Finished(job.Number, null, null);
             } catch (Exception e) {
                 entry.Detail = job.Id + " · " + e.Message;
-                status.Text = Language.T("İndirme tamamlanamadı. Ayrıntı için satıra tıkla.", "Download failed. Select the entry for details.");
+                SetStatus(Language.T("İndirme tamamlanamadı. Ayrıntı için satıra tıkla.", "Download failed. Select the entry for details."));
                 notice.Finished(job.Number, null, null);
             } finally {
+                cancellations.Remove(job.Number);
+                cts.Dispose();
                 pending.Remove(job.Key);
                 activeCount--;
-                emptyHistory.Visible = false;
-                history.Visible = true;
-                history.Items.Insert(0, entry);
-                history.SelectedIndex = 0;
-                StartWaiting();
+                Ui(delegate {
+                    if (IsDisposed) return;
+                    emptyHistory.Visible = false;
+                    history.Visible = true;
+                    history.Items.Insert(0, entry);
+                    history.SelectedIndex = 0;
+                    StartWaiting();
+                });
             }
         }
     }

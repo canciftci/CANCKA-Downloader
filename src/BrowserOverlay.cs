@@ -56,6 +56,10 @@ namespace CanckaDownloader
         [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
 
+        static readonly HashSet<string> Browsers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            "chrome", "msedge", "brave", "opera"
+        };
+
         static readonly Condition VisibleDocument = new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document),
             new PropertyCondition(AutomationElement.AutomationIdProperty, "RootWebArea"),
@@ -68,13 +72,44 @@ namespace CanckaDownloader
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem));
 
+        static AutomationElement FindLogo(AutomationElement document, bool music, System.Windows.Rect page)
+        {
+            var link = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink);
+            var byId = document.FindFirst(TreeScope.Descendants, new AndCondition(link,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "logo"),
+                new PropertyCondition(AutomationElement.IsOffscreenProperty, false)));
+            if (byId != null) return byId;
+            if (!music) return null;
+            AutomationElement best = null;
+            double bestScore = double.MaxValue;
+            var cache = new CacheRequest();
+            cache.Add(AutomationElement.BoundingRectangleProperty);
+            cache.Add(AutomationElement.NameProperty);
+            cache.Add(AutomationElement.IsOffscreenProperty);
+            using (cache.Activate()) {
+                foreach (AutomationElement item in document.FindAll(TreeScope.Descendants, new AndCondition(link,
+                    new PropertyCondition(AutomationElement.IsOffscreenProperty, false)))) {
+                    var box = item.Cached.BoundingRectangle;
+                    if (box.IsEmpty || box.Width < 8 || box.Height < 8 || !page.IntersectsWith(box)) continue;
+                    if (box.Top > page.Top + Math.Max(72, page.Height * .18)) continue;
+                    if (box.Left > page.Left + Math.Max(220, page.Width * .35)) continue;
+                    string name = item.Cached.Name ?? "";
+                    double score = (box.Left - page.Left) + (box.Top - page.Top) * 2;
+                    if (name.IndexOf("YouTube", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        name.IndexOf("Music", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        name.IndexOf("Ana sayfa", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        name.IndexOf("Home", StringComparison.OrdinalIgnoreCase) >= 0)
+                        score -= 1000;
+                    if (score < bestScore) { bestScore = score; best = item; }
+                }
+            }
+            return best;
+        }
+
         static Rectangle PlaceButton(AutomationElement document, bool music, int dpi)
         {
             var page = document.Current.BoundingRectangle;
-            var link = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink);
-            var logo = document.FindFirst(TreeScope.Descendants, music ? (Condition)new AndCondition(link,
-                new PropertyCondition(AutomationElement.IsOffscreenProperty, false)) : new AndCondition(link,
-                new PropertyCondition(AutomationElement.AutomationIdProperty, "logo")));
+            var logo = FindLogo(document, music, page);
             if (logo == null || logo.Current.IsOffscreen || page.IsEmpty) return Rectangle.Empty;
             var mark = logo.Current.BoundingRectangle;
             double scale = dpi / 96.0;
@@ -197,17 +232,26 @@ namespace CanckaDownloader
             }
         }
 
+        public static bool IsSupportedBrowser(IntPtr window)
+        {
+            if (window == IntPtr.Zero) return false;
+            var className = new StringBuilder(64);
+            GetClassName(window, className, className.Capacity);
+            if (className.ToString() != "Chrome_WidgetWin_1") return false;
+            int pid; GetWindowThreadProcessId(window, out pid);
+            try {
+                using (var p = Process.GetProcessById(pid))
+                    return Browsers.Contains(p.ProcessName);
+            } catch (ArgumentException) { return false; }
+            catch (System.ComponentModel.Win32Exception) { return false; }
+        }
+
         // Called serially on a worker thread. Never read a web page's editable controls.
         public VideoTab Read(IntPtr window, bool includeTitle = false)
         {
             if (window == IntPtr.Zero || IsIconic(window)) return null;
             try {
-                var className = new StringBuilder(64);
-                GetClassName(window, className, className.Capacity);
-                if (className.ToString() != "Chrome_WidgetWin_1") return null;
-                int pid; GetWindowThreadProcessId(window, out pid);
-                using (var p = Process.GetProcessById(pid))
-                    if (!p.ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase)) return null;
+                if (!IsSupportedBrowser(window)) return null;
 
                 var root = AutomationElement.FromHandle(window);
                 var content = root.FindFirst(TreeScope.Descendants,
@@ -265,27 +309,46 @@ namespace CanckaDownloader
             catch (ArgumentException) { return null; }
             catch (UnauthorizedAccessException) { return null; }
             catch (System.ComponentModel.Win32Exception) { return null; }
+            catch (UriFormatException) { return null; }
         }
     }
 
     internal sealed class BrowserOverlay : FloatingWindow
     {
+        delegate void WinEventDelegate(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint eventThread, uint eventTime);
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+        [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module,
+            WinEventDelegate callback, uint process, uint thread, uint flags);
+        [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out RECT bounds);
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+
+        const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+        const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+        const uint EVENT_OBJECT_NAMECHANGE = 0x800C;
+        const uint WINEVENT_OUTOFCONTEXT = 0;
+        const uint WINEVENT_SKIPOWNPROCESS = 2;
+
         readonly ChromeAddress reader = new ChromeAddress();
-        readonly Timer poll = new Timer { Interval = 300 };
+        readonly Timer poll = new Timer { Interval = 1500 };
         readonly Action<string,string> submit;
         readonly Func<IntPtr> foreground;
         readonly Bitmap logo;
         readonly ToolTip hint = new ToolTip();
+        readonly WinEventDelegate eventCallback;
+        readonly List<IntPtr> hooks = new List<IntPtr>();
         VideoTab tab;
-        bool reading;
+        bool reading, watching;
         long clickGeneration;
         VideoTab pressed, trayTarget;
         Point pointer;
         readonly Stopwatch idle = new Stopwatch();
         readonly Func<Point> cursorPosition;
+        IntPtr cachedHwnd;
+        string cachedUrl;
+        Rectangle cachedBounds;
         public event Action<bool> TrayActionChanged;
 
         void SetTrayTarget(VideoTab target)
@@ -298,7 +361,7 @@ namespace CanckaDownloader
         public bool TryTrayDownload()
         {
             var target = trayTarget;
-            if (!poll.Enabled || target == null) return false;
+            if (!watching || target == null) return false;
             var front = foreground();
             if (front != target.Window && !ChromeAddress.IsTaskbar(front)) return false;
             VerifyTrayClick(target);
@@ -308,7 +371,7 @@ namespace CanckaDownloader
         async void VerifyTrayClick(VideoTab target)
         {
             var current = await Task.Run(() => reader.Read(target.Window,true));
-            if (IsDisposed || !poll.Enabled || current == null || target.Id != current.Id || target.Window != current.Window) return;
+            if (IsDisposed || !watching || current == null || target.Id != current.Id || target.Window != current.Window) return;
             // A tray click stays on the same shell icon even when restoring Chrome changes its layout.
             if (trayTarget != null && (target.Id != trayTarget.Id || target.Window != trayTarget.Window)) return;
             var front = foreground();
@@ -321,6 +384,7 @@ namespace CanckaDownloader
             cursorPosition = pointerPosition;
             submit = download;
             foreground = foregroundWindow;
+            eventCallback = OnWinEvent;
             using (var data = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))
             using (var image = Image.FromStream(data)) logo = new Bitmap(image);
             Text = AccessibleName = Language.T("CANCKA ile indir", "Download with CANCKA");
@@ -328,26 +392,30 @@ namespace CanckaDownloader
             BackColor = Color.FromArgb(22, 87, 71);
             ForeColor = Color.White;
             Cursor = Cursors.Hand;
-            poll.Tick += delegate { RefreshTab(); };
-            MouseDown += delegate(object sender, MouseEventArgs e) {
+            poll.Tick += delegate { RefreshTab(true); };
+            MouseDown += async delegate(object sender, MouseEventArgs e) {
                 if (e.Button != MouseButtons.Left || tab == null || foreground() != tab.Window) return;
-                clickGeneration++;
+                long generation = ++clickGeneration;
                 Capture = true;
+                var window = tab.Window;
                 // The user can switch to the next song before the periodic poll catches up.
-                var current = reader.Read(tab.Window);
+                var current = await Task.Run(() => reader.Read(window));
+                if (IsDisposed || generation != clickGeneration) return;
                 if (current != null && current.Window == foreground() && current.Button == Bounds &&
                     current.Fullscreen == tab.Fullscreen) pressed = tab = current;
             };
             MouseCaptureChanged += delegate { if (!Capture) pressed = null; };
-            MouseUp += delegate(object sender, MouseEventArgs e) {
+            MouseUp += async delegate(object sender, MouseEventArgs e) {
                 if (e.Button != MouseButtons.Left) return;
                 var start = pressed;
                 pressed = null;
                 Capture = false;
                 if (!ClientRectangle.Contains(e.Location) ||
                     !SameTarget(start, tab) || tab.Window != foreground()) return;
+                long generation = clickGeneration;
                 // Confirm the displayed target before the next tab click can replace it.
-                var current = reader.Read(start.Window,true);
+                var current = await Task.Run(() => reader.Read(start.Window,true));
+                if (IsDisposed || generation != clickGeneration) return;
                 if (SameTarget(start, current) && foreground() == start.Window)
                     submit("https://youtu.be/" + start.Id,current.Title);
             };
@@ -357,26 +425,97 @@ namespace CanckaDownloader
             return a != null && b != null && a.Id == b.Id && a.Window == b.Window && a.Button == b.Button && a.Fullscreen == b.Fullscreen;
         }
 
+        void QueueRefresh(bool forceDom)
+        {
+            if (!watching || IsDisposed || !IsHandleCreated) return;
+            try { BeginInvoke(new Action(() => RefreshTab(forceDom))); }
+            catch (InvalidOperationException) { }
+            catch (ObjectDisposedException) { }
+        }
+        void OnWinEvent(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint eventThread, uint eventTime)
+        {
+            if (!watching || IsDisposed) return;
+            if (eventType == EVENT_SYSTEM_FOREGROUND) {
+                QueueRefresh(true);
+                return;
+            }
+            if (idObject != 0 && idObject != -4) return; // OBJID_WINDOW / OBJID_CLIENT-ish filter loosely
+            IntPtr target = hwnd;
+            if (cachedHwnd != IntPtr.Zero && target != cachedHwnd && GetAncestor(target, 2) != cachedHwnd) return;
+            if (eventType == EVENT_OBJECT_LOCATIONCHANGE) {
+                RECT rect;
+                if (cachedHwnd != IntPtr.Zero && GetWindowRect(cachedHwnd, out rect)) {
+                    var bounds = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+                    if (bounds == cachedBounds && tab != null && !tab.Button.IsEmpty) return;
+                    cachedBounds = bounds;
+                }
+            }
+            QueueRefresh(eventType != EVENT_OBJECT_LOCATIONCHANGE);
+        }
+
+        void InstallHooks()
+        {
+            if (hooks.Count > 0) return;
+            uint flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+            foreach (var range in new[] {
+                new[] { EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND },
+                new[] { EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE },
+                new[] { EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE }
+            }) {
+                var hook = SetWinEventHook(range[0], range[1], IntPtr.Zero, eventCallback, 0, 0, flags);
+                if (hook != IntPtr.Zero) hooks.Add(hook);
+            }
+        }
+        void RemoveHooks()
+        {
+            foreach (var hook in hooks) UnhookWinEvent(hook);
+            hooks.Clear();
+        }
+
         public void Watch(bool enabled)
         {
+            watching = enabled;
             poll.Enabled = enabled;
-            if (!enabled) { SetTrayTarget(null); tab = pressed = null; Hide(); }
+            if (enabled) InstallHooks();
+            else {
+                RemoveHooks();
+                SetTrayTarget(null); tab = pressed = null; Hide();
+                cachedHwnd = IntPtr.Zero; cachedUrl = null; cachedBounds = Rectangle.Empty;
+            }
         }
-        async void RefreshTab()
+        async void RefreshTab(bool forceDom)
         {
             IntPtr window = foreground();
             if (trayTarget != null && ChromeAddress.IsTaskbar(window)) return;
             if (trayTarget != null && window != trayTarget.Window) SetTrayTarget(null);
             if (tab != null && tab.Window != window) { tab = pressed = null; if (!Capture) Hide(); }
+            if (!forceDom && window == cachedHwnd && tab != null && !tab.Button.IsEmpty) {
+                RECT rect;
+                if (GetWindowRect(window, out rect)) {
+                    var bounds = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+                    if (bounds == cachedBounds) return;
+                }
+            }
             if (reading) return;
             reading = true;
             long generation = clickGeneration;
             try {
+                if (!ChromeAddress.IsSupportedBrowser(window)) {
+                    cachedHwnd = IntPtr.Zero; cachedUrl = null;
+                    SetTrayTarget(null); tab = pressed = null; if (!Capture) Hide();
+                    return;
+                }
                 var current = await Task.Run(() => reader.Read(window));
-                if (IsDisposed || !poll.Enabled || generation != clickGeneration) return;
+                if (IsDisposed || !watching || generation != clickGeneration) return;
                 var front = foreground();
                 if (window != front && trayTarget != null && ChromeAddress.IsTaskbar(front)) return;
                 if (window != front) current = null;
+                cachedHwnd = window;
+                RECT winRect;
+                cachedBounds = GetWindowRect(window, out winRect)
+                    ? Rectangle.FromLTRB(winRect.Left, winRect.Top, winRect.Right, winRect.Bottom)
+                    : Rectangle.Empty;
+                cachedUrl = current == null ? null : current.Id;
                 SetTrayTarget(current != null && current.Button.IsEmpty ? current : null);
                 if (current != null && current.Button.IsEmpty) current = null;
                 // Keep the original mouse target until release. Underlying links must not receive the mouse-up.
@@ -399,11 +538,11 @@ namespace CanckaDownloader
                     }
                 }
                 tab = current;
-                var bounds = current.Button;
-                if (Bounds != bounds) Bounds = bounds;
+                var button = current.Button;
+                if (Bounds != button) Bounds = button;
                 if (!Visible) Show();
                 // Chrome can cover a still-visible badge during fast tab/window switches.
-                var under = WindowFromPoint(new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2));
+                var under = WindowFromPoint(new Point(button.Left + button.Width / 2, button.Top + button.Height / 2));
                 if (GetAncestor(under, 2) == window)
                     SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); // TOPMOST, no move/size/activation
             }
@@ -421,7 +560,11 @@ namespace CanckaDownloader
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { poll.Stop(); poll.Dispose(); hint.Dispose(); logo.Dispose(); }
+            if (disposing) {
+                watching = false;
+                RemoveHooks();
+                poll.Stop(); poll.Dispose(); hint.Dispose(); logo.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

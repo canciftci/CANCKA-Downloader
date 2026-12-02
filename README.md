@@ -12,8 +12,9 @@ Windows 10 veya 11’in 64 bit sürümünde kurucuyu aç. Türkçe veya İngiliz
 
 - **Bağlantıdan indir.** YouTube bağlantısını uygulamaya yapıştır. Dosyalar Windows’un **İndirilenler** klasörüne kaydedilir. İnen şarkının satırına tıklayınca dosya klasöründe seçilir. Tamamlandı bildiriminden de **Klasörde göster** seçeneğini kullanabilirsin.
 - **Chrome’dan indir.** CANCKA açıkken bir YouTube videosuna git. YouTube logosunun sağında **CANCKA İndir** düğmesine bas. Düğme sığmazsa üst satırdaki boşlukta veya Chrome’un başlık çubuğunda küçük CANCKA simgesini kullan. Tam ekranda fareyi hareket ettirince sol altta küçük CANCKA simgesi görünür. Simgeye tıklayınca açık video indirme listesine eklenir.
-- **Birden fazla şarkı indir.** Sekmelerden peş peşe indirme başlatabilirsin. Üç dosya birlikte iner, diğerleri tıklama sırasıyla başlar. Bildirim her dosyanın durumunu gösterir. İndirdiğin şarkıya yeniden basarsan İndirilenler’e numaralı bir kopya eklenir.
+- **Birden fazla şarkı indir.** Sekmelerden peş peşe indirme başlatabilirsin. Üç dosya birlikte iner, diğerleri tıklama sırasıyla başlar. Bildirim her dosyanın durumunu gösterir. İndirme sürerken bildirimdeki **İptal** ile tek bir indirmeyi durdurabilirsin. İndirdiğin şarkıya yeniden basarsan İndirilenler’e numaralı bir kopya eklenir.
 - **Biçimi seç.** İlk kurulumda **Ses** seçilidir. **Video + ses** seçersen program bu tercihi sonraki indirmelerde de kullanır.
+- **Chrome, Edge, Brave ve Opera.** Chromium tabanlı bu tarayıcılarda açık YouTube sekmesinin yanında indirme düğmesi görünür.
 
 Ses yeniden kodlanmaz. Örneğin YouTube’un sunduğu Opus akışı WebM, AAC akışı M4A olarak kaydedilebilir. Video ve ses ayrı akışlar hâlinde geldiğinde MKV dosyasında birleştirilir.
 
@@ -21,7 +22,7 @@ Ses yeniden kodlanmaz. Örneğin YouTube’un sunduğu Opus akışı WebM, AAC a
 
 Pano takibi başlangıçta kapalıdır. Bir YouTube bağlantısını kopyaladığında indirme başlasın istiyorsan **Bağlantıyı kopyalayınca da indir** seçeneğini aç.
 
-**Ayarlar** menüsünden Windows ile başlatmayı, sistem tepsisine küçültmeyi ve Chrome’daki indirme düğmesini yönetebilirsin. 1.2.7 ve sonraki sürümlerde **İmzalı güncellemeleri otomatik yükle** açıkken uygulama açılışta ve çalışırken 15 dakikada bir yeni sürümü kontrol eder. İndirme sırası doluyken kurulumu erteler. Seçeneği kapattığında **Güncellemeyi denetle** ile istediğin zaman güncelleyebilirsin.
+**Ayarlar** menüsünden Windows ile başlatmayı, sistem tepsisine küçültmeyi ve YouTube indirme düğmesini yönetebilirsin. **Güncellemeleri otomatik denetle** açıkken uygulama açılışta ve çalışırken 15 dakikada bir yeni sürümü kontrol eder. Yeni sürümde CANCKA onay penceresi sorar; **Evet / Güncelle** dersen kurucu indirilir, doğrulanır ve indirmeler bitince uygulama kendini güncelleyip yeniden açılır. **Hayır / Daha sonra** dersen aynı sürüm 15 dakika sorulmaz; **Güncelle · X.Y.Z** düğmesinden istediğin zaman devam edebilirsin.
 
 ## Derleme ve sürüm
 

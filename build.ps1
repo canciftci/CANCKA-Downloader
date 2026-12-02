@@ -28,7 +28,7 @@ $setup = Join-Path $dist.FullName 'CANCKA-Downloader-Kur.exe'
 $helper = Join-Path $dist.FullName 'CANCKAMedia-Maintenance.exe'
 $remover = Join-Path $dist.FullName 'CANCKAMedia-Kaldir.exe'
 $options = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001', '/win32icon:app.ico',
-    '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll')
+    '/win32manifest:app.manifest', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll')
 if ($Stage -in 'All','Programs') {
 $wpf = Join-Path (Split-Path $compiler) 'WPF'
 $uia = @("/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
